@@ -23,12 +23,13 @@ status: verified
 | hook 是否等待、就绪、取消 | `HookStatusChanged` 和 `HookReady`。 |
 | timer 是否被 poke | `TimerPoked`。 |
 | Plan 是否可用 | publisher 签名及 `PlanCommitted` / `PlanFinalized`。 |
-| 钱包对应哪个现实主体 | `UVPIdentityRegistry` 的 binding/revocation 事件；能力判断仍属 Store。 |
-| 部署版本是否 active | `UVPDeploymentRegistry` 的 cutover 事件。 |
+| 供应商 SID、钱包绑定与激活状态 | `UVPIdentityRegistry` 的 `SupplierRegistered` / `SupplierStatusChanged` 事件；能力判断仍属链下 Store。 |
+| 盲化披露承诺与凭证撤销 | 外围 `UVPComplianceAnchor` 的 `DisclosureRootAnchored` / `DisclosureCommitted` / `AttestationRevoked` 事件。 |
 | stage supplier 是否变更 | Stage Patch Module 的 `StageSupplierPatchApplied` 与 StateMachine 的 `StageSupplierAssigned`。 |
-| 阶段文件映射是否更新 | `StageFileWritten`。 |
-| Dock 声明是否注册、dock 执行者是否选定 | `UVPDockRegistry` 的 `DockRegistered`；`StageDockSupplierSelected`（挂接 stage 一次性选定）。 |
-| dock binding 是否建立/发射 | `DockBindingPoked`（A/B 窗口与 binding）与 `DockOutputSubmitted`（B 侧输出事实，携 binding id）。 |
+| 阶段文件映射是否更新 | `UVPStateMachine` 的 `StageFileWritten`。 |
+| Dock 模板是否注册、DockLink 是否绑定 | 外围 `UVPDockController` 的 `DockRegistered` 与 `DockLinkBound`。 |
+| Dock 输出是否推进/发射 | `UVPDockController` 的 `DockLinkReconciled`、`DockOutputSubmitted`、`DockOutputDeferred`。 |
+| 阶段标签是否设置 | 外围 `UVPStageTagAnchor` 的 `StageTagSet`。 |
 
 ## 可以缓存但必须可重建
 
@@ -37,9 +38,9 @@ status: verified
 | `StateMachineOrderProjection` | 从 state-machine 事件重建。 |
 | `StateMachineTaskProjection` | 从 `HookReady`、assigned supplier、stage supplier patch / 阶段文件写入、signal 事件重建。 |
 | Product proof rows | 从事件 provenance 生成。 |
-| supplier identity projection | 从 Identity Registry 事件重建。 |
-| stage patch 与 dock binding projection | 从 `StageSupplierPatchApplied`、`StageFileWritten`、`StageDockSupplierSelected`、`DockBindingPoked`、`DockOutputSubmitted` 事件族重建。 |
-| Store catalog 状态 | 可以合并 metadata；Plan 发布与身份绑定状态必须来自链事件。 |
+| supplier identity projection | 从 `UVPIdentityRegistry` 与 `UVPComplianceAnchor` 事件重建（`/chain/suppliers`、`/chain/identity-state`）。 |
+| stage patch 与 dock link projection | 从 `StageSupplierPatchApplied`、`StageFileWritten`、`DockRegistered`、`DockLinkBound`、`DockOutputSubmitted` 事件族重建。 |
+| Store catalog 状态 | 可以合并 metadata；Plan 发布与供应商注册状态必须来自链事件。 |
 
 ## 只能作为操作辅助
 

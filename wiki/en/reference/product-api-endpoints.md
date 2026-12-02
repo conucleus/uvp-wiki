@@ -7,41 +7,46 @@ status: verified
 
 # Product API Endpoints
 
-In this repository `@uvp-eth/chain-services` carries the chain-read and operations surface: it projects chain events into generic chain-read routes (`/chain/*`), identity-binding reads, and operations gates. Product business write paths (drafts, invites, task actions, evidence, submission orchestration) and Store Console workbench endpoints are owned by the used-car application backend; their HTTP paths, tables, and signing keys follow that repository's API contract.
+In this repository `@uvp-eth/chain-services` carries the pure on-chain read-only indexer and operations surface: it projects chain events into generic chain-read routes (`/chain/*`, including `/chain/suppliers` and `/chain/identity-state`) and operations gates, with zero Store or business coupling. Product business write paths (drafts, invites, task actions, evidence, submission orchestration) and Store Console workbench endpoints are owned by external standalone application backends; their HTTP paths, tables, and signing keys follow those repositories' API contracts.
 
-> Pending confirmation: application Product / Store endpoint names are outside this repository's verification scope; consult the application `app-contract` path contract before citing specific paths.
+> Pending confirmation: external application Product / Store endpoint names are outside `uvp-eth`'s verification scope; consult the application contract before citing specific paths.
 
 ## Chain-read and operations endpoints in this repository
 
 ```text
 GET  /chain/orders
 GET  /chain/orders/:orderId
-GET  /chain/orders/:orderId/tasks
-GET  /chain/tasks
-GET  /chain/tasks/:taskId
-GET  /chain/sync-state
-GET  /chain/snapshot
+GET  /chain/orders/:planId/:orderId
+GET  /chain/plans
+GET  /chain/plans/:planId
 GET  /chain/plans/:planId/:planHash/admissions
 GET  /chain/plans/:planId/:planHash/triggers
-GET  /identity/bindings
+GET  /chain/docks
+GET  /chain/docks/:dkid
+GET  /chain/dock-links/:linkId
+GET  /chain/suppliers
+GET  /chain/suppliers/:sid
+GET  /chain/suppliers/:sid/track-record
+GET  /chain/identity-state
+GET  /chain/sync-state
+GET  /chain/snapshot
 GET  /healthz
 GET  /readyz
 GET  /admin/diagnostics
 GET  /admin/ops/status
 GET  /admin/ops/summary
 POST /admin/ops/projections/rebuild
-GET  /admin/ops/indexer/pending-steps
-POST /admin/ops/indexer/pending-steps/retry
+POST /admin/ops/plan-artifacts
 ```
 
 Chain-read semantics:
 
-- `/chain/orders` and `/chain/orders/:orderId` both return `{ orders }`; order ids are plan-scoped, and a single read returns 404 when no projection exists rather than degrading to empty.
-- `/chain/orders/:orderId/tasks`, `/chain/tasks`, and `/chain/tasks/:taskId` return task projections; tasks are generated only by chain events.
-- `/chain/sync-state` and `/chain/snapshot` return sync state and a snapshot. The snapshot includes static Docks (`uvp.dock.v1`) and the DockBinding/per-output projection (`uvp.dockBinding.v1`): binding identity and emitted facts come from chain events, while the current A/B window `satisfied` flag and relative `dueInSeconds` are live enrichment from the `UVPStagePatchModule.dockOutputWindow` view at read time — not persisted, not history.
-- `/chain/plans/:planId/:planHash/admissions` and `/triggers` read the plan compilation artifact (`plan_artifacts`); birth lines are enumerated by `triggers[]`.
-- `/identity/bindings` is the read-only identity-binding projection.
-- Operations surface: `/healthz`, `/readyz`, `/admin/diagnostics`, and `/admin/ops/*` require operations admin credentials.
+- `/chain/orders`, `/chain/orders/:orderId`, and `/chain/orders/:planId/:orderId` return order projections scoped by composite `(planId, orderId)`; a single read returns 404 when no projection exists rather than degrading to empty.
+- `/chain/plans` and `/chain/plans/:planId` return plan projections; `/chain/plans/:planId/:planHash/admissions` and `/triggers` read immutable recorded `plan_artifacts` (birth lines are enumerated by `triggers[]`). Per-order live admissible signals are not computed by a chain-services route; instead `@uvp-eth/uvp-client/core`'s `readOrderAdmissibleSignals` batches on-chain `UVPStateMachine.signalAdmissionVerdict` calls via Multicall3.
+- `/chain/docks`, `/chain/docks/:dkid`, and `/chain/dock-links/:linkId` return peripheral `UVPDockController` static Dock and unidirectional `DockLink` projections; live A/B window state can be queried from `UVPDockController.dockOutputWindow`, and window history is never persisted.
+- `/chain/suppliers`, `/chain/suppliers/:sid`, `/chain/suppliers/:sid/track-record`, and `/chain/identity-state` return read-only on-chain projections of `UVPIdentityRegistry` supplier registration/status and `UVPComplianceAnchor` anchors/revocations (with no subject namespace or `IdentityBinding`).
+- `/chain/sync-state` and `/chain/snapshot` return sync state and a read-only snapshot.
+- Operations surface: `/healthz`, `/readyz`, `/admin/diagnostics`, and `/admin/ops/*` (including `POST /admin/ops/plan-artifacts` to record plan artifacts for capability vocabulary enrichment) require operations admin credentials.
 
 ## Product business endpoints (owned by the application backend)
 
@@ -104,7 +109,7 @@ GET  /product/submissions/:submissionId
 
 Stage supplier patch: `UVPStagePatchModule`'s `StageSupplierPatch` typed data (domain `stageSupplierPatch` 1, with `previousSupplierId` distinguishing assign/handoff) → `applyStageSupplierPatchFor`; the signed entry carries `bindingProof` and `candidateProof`.
 
-Stage file write: submitted as `files: StageFile[]` on `submitSignal` (`signalId == 0` is a pure file write) and applied by `UVPFileResourceModule.applyStageFiles` with same-key overwrite.
+Stage file write: submitted as `files: StageFile[]` on `submitSignal` (`signalId == 0` is a pure file write) and written directly by `UVPStateMachine` (via the `UVPSignalSubmission` linked library) with same-key overwrite, emitting `StageFileWritten`.
 
 The application backend owns product-side typed-data preparation and submission orchestration; endpoint names follow the application API contract.
 
@@ -172,7 +177,7 @@ POST /store/suppliers/:supplierId/notification-profile/prepare
 
 Dock workbench (Store off-chain workflow):
 
-Dock assembly sessions, validation, and draft maps are Store off-chain materials; the application repository owns their endpoints and storage. On-chain facts are `DockRegistered`, `StageDockSupplierSelected`, `DockBindingPoked`, `DockOutputSubmitted`, and the two orders' events.
+Dock assembly sessions, validation, and draft maps are Store off-chain materials; the application repository owns their endpoints and storage. On-chain facts are peripheral `UVPDockController`'s `DockRegistered`, `DockLinkBound`, `DockOutputSubmitted`, `DockOutputDeferred`, `DockLinkReconciled`, and the two orders' events.
 
 Listings and page decoration:
 
@@ -205,7 +210,7 @@ POST /store/join-applications/:applicationId/reject
 POST /store/join-applications/:applicationId/revoke
 ```
 
-Drafts, Dock assembly sessions, listings, decoration, supplier names, capability tags, matching profiles, and review records are Store off-chain facts. The Identity Registry projection only provides the public correspondence between `subjectId` and wallets.
+Drafts, Dock assembly sessions, listings, decoration, supplier names, capability tags, matching profiles, and review records are Store off-chain facts. The `UVPIdentityRegistry` projection only provides the public on-chain record of supplier UUID SIDs, permanent bound wallet accounts, and `pending/active/suspended/revoked` status.
 
 ## Readiness
 

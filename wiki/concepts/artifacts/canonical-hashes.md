@@ -36,19 +36,18 @@ planId = keccak256(abi.encode(
 
 ## 链上 runtime planHash
 
-链上 runtime `planHash` 覆盖 hooks、capabilities 树根、supplier 绑定树根与 file-writer 名单：
+链上 runtime `planHash` 覆盖 hooks、capabilities 树根与 supplier 绑定树根（三元组）：
 
 ```text
 planHash = keccak256(abi.encode(
   keccak256("uvp.plan.runtime.v8"),   // domain
   hooksHash,                          // keccak256(abi.encode(CompactHook[]))
-  capabilitiesRoot,                   // signal capability + selector binding 的单棵 Merkle root
-  supplierBindingsRoot,               // (stageId, supplierId, kind) default/candidate 绑定的单棵 Merkle root
-  fileWritersHash                     // keccak256(abi.encode(StageFileWriter[]))
+  capabilitiesRoot,                   // signal capability + selector binding + file-writer binding 的单棵 Merkle root
+  supplierBindingsRoot                // (stageId, supplierId, kind) default/candidate 绑定的单棵 Merkle root
 ))
 ```
 
-publisher 对六字段 PlanCommit（publisher、hooksHash、capabilitiesRoot、supplierBindingsRoot、fileWritersHash、deadline）做 EIP-712 签名，`UVPStateMachine` 在 commit/finalize 时检查这个 runtime `planHash`。`hooksHash` 覆盖 compact hook 的 `(hookId, stageId, hookName, flags, instructions, dependencyKeys)`；supplier route 的 routeId/routeHash 是链下路由元数据，不进 `hooksHash` 也不进 runtime `planHash`。
+publisher 对五字段 PlanCommit（`publisher`、`hooksHash`、`capabilitiesRoot`、`supplierBindingsRoot`、`deadline`）做 EIP-712 签名，`UVPStateMachine`（经 `UVPPlanRegistration` 链接库）在 commit/finalize 时检查这个 runtime `planHash`。`hooksHash` 覆盖 compact hook 的 `(hookId, stageId, hookName, flags, instructions, dependencyKeys)`；supplier route 的 routeId/routeHash 是链下路由元数据，不进 `hooksHash` 也不进 runtime `planHash`。
 
 ## Artifact 身份
 
@@ -56,9 +55,9 @@ publisher 对六字段 PlanCommit（publisher、hooksHash、capabilitiesRoot、s
 - 公开 on-chain artifact（`uvp.onchainHookPlan.v1`）的 `planHash` 用域 `uvp:onchain-hook-plan-artifact:v1`，preimage 是 artifact payload 去掉派生读面 `triggers[]`。它作为注册参数里的 `artifactHash` 追溯源产物，不替代链上 runtime `planHash`；artifact 的 `sourcePlanHash` 锚定内部 hook plan。
 - 两边都不手写 JSON：产物必须由脚本从定义可重复生成。
 
-## capabilitiesRoot（两张能力表）
+## capabilitiesRoot（三类能力叶）
 
-signal capability 与 selector binding 不逐条上链注册。编译器在链下把它们混编进同一棵域分隔排序配对 Merkle 树（排序去重、奇数尾叶提升、`keccak256(min ‖ max)` 逐层），链上只存 root；成员资格由使用方按「用字段重算叶 + 携 proof」验证。叶公式：
+signal capability、stage selector binding 与 `fileWriteTargets` 派生的 file-writer 绑定不逐条上链注册。编译器在链下把它们混编进同一棵域分隔排序配对 Merkle 树（排序去重、奇数尾叶提升、`keccak256(min ‖ max)` 逐层），链上只存 `capabilitiesRoot`；成员资格由使用方按「用字段重算叶 + 携 proof」经 `UVPStateMachine` 直接验证（`verifySignalCapability`、`verifyStageSelectorBinding`、`verifyFileWriterBinding`）。叶公式：
 
 ```text
 signalCapabilityLeaf = keccak256(abi.encode(
@@ -69,34 +68,40 @@ selectorBindingLeaf = keccak256(abi.encode(
   keccak256("UVP_SELECTOR_BINDING_V1"),   // 叶域
   selectorStageId, targetStageId))
 
+fileWriterBindingLeaf = keccak256(abi.encode(
+  keccak256("UVP_FILE_WRITER_BINDING_V1"), // 叶域
+  writerStageId, targetStageId))
+
 supplierBindingLeaf = keccak256(abi.encodePacked(
   keccak256("UVP_SUPPLIER_BINDING_V1"),   // 叶域
   stageId, supplierId, kind))
 ```
 
-前两种叶混入 `capabilitiesRoot`，`supplierBindingLeaf` 组成独立的 `supplierBindingsRoot`（随 PlanCommit 签名承诺）。`fileWriters` 不生成 capability 叶，而是以 `StageFileWriter{targetStageId, writerStageId}[]` 的 ABI 编码哈希 `fileWritersHash` 单独进入 PlanCommit。空表时 root 为 `keccak256("")`。权威实现是 `uvp-protocol/packages/compiler/src/onchain/capabilities-root.ts` 与 `supplier-bindings.ts`。
+前三种叶共同混入 `capabilitiesRoot`，`supplierBindingLeaf` 组成独立的 `supplierBindingsRoot`（随 PlanCommit 签名承诺）。空表时 root 为 `keccak256("")`。权威实现是 `uvp-protocol/packages/protocol-bindings/src/capabilities-root.ts` 与 `uvp-protocol/packages/compiler/src/onchain/supplier-bindings.ts`。
 
-## Dock 身份、binding 与 stage supplier patch
+## Dock 身份、DockLink 与 stage supplier patch
 
-Dock 是独立 `kind: Dock` 文档，身份内容派生：
-
-```text
-docHash = keccak256("uvp:dock-uid:v1:" + canonical(Dock 文档剔除 metadata.name / metadata.annotations))
-dkid     = zd-<32hex>          // 展示形态
-链上 dkid word = bytes32(bytes16(docHash))   // 注册调用使用的 bytes32
-```
-
-内容一变即新 dkid，重复发布幂等。构件与字段校验见 `uvp-protocol/packages/compiler/src/dock-artifact.ts`（`uvp.dock.v1`）。
-
-binding 的身份维度是 7 个 32-byte word，不含 payload hash/generation：
+Dock 是独立 `kind: Dock` 文档，由 `uvp-core analyzeDock` 编译为 `uvp.dock.v1`；链上由独立外围控制器 `UVPDockController` 按上下文计算确定性 `dkid` 与单向 `linkId`：
 
 ```text
-bindingId = keccak256(abi.encode(
-  keccak256("uvp.dock.binding_id.v1"),  // domain
-  dkid, toPlanId, toOrderId, toStageId, fromPlanId, fromOrderId))
+dkid = keccak256(abi.encode(
+  keccak256("uvp.dock.id.v1"),
+  fromPlanId, fromSourceId, toPlanId, toStageId, toSourceId, docHash, outputsHash))
+
+linkId = keccak256(abi.encode(
+  "uvp.dock.link.v1",
+  dkid, fromPlanId, fromOrderId, toPlanId, toOrderId, toStageId))
 ```
 
-`dock_link` 文件项的 `contentHash` 只在 poke 时认证载荷正文，不匹配即 `DockBindingContentHashMismatch`；它不进 bindingId、事件、view 或事实 provenance。窗口当前值由读面 live 求值，历史窗口时间不上链。
+`UVPDockController` 绑定 `DockLink` 的 EIP-712 primary type 是：
+
+```text
+UVPDockControllerBindLink(
+  bytes32 dkid, bytes32 fromOrderId, bytes32 toOrderId,
+  bytes32 toConsentStageId, uint256 deadline, bytes32 counterpartHash)
+```
+
+窗口当前值由 `UVPDockController.dockOutputWindow` 视图 live 求值，历史窗口时间不上链。
 
 stage supplier patch 的 EIP-712 primary type 是：
 
@@ -104,15 +109,6 @@ stage supplier patch 的 EIP-712 primary type 是：
 UVPStagePatchModuleStageSupplierPatch(
   bytes32 planId, bytes32 orderId, bytes32 selectorStageId, bytes32 targetStageId,
   bytes32 supplierId, bytes32 previousSupplierId, uint256 patchNonce,
-  address selector, uint256 deadline)
-```
-
-dock supplier selection 的 primary type 是：
-
-```text
-UVPStagePatchModuleStageDockSupplierSelection(
-  bytes32 planId, bytes32 orderId, bytes32 selectorStageId, bytes32 targetStageId,
-  bytes32 dockId, bytes32 supplierId, uint256 patchNonce,
   address selector, uint256 deadline)
 ```
 

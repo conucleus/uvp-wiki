@@ -39,7 +39,7 @@ UVP_BASE_SEPOLIA_BROADCAST_CONFIRMATION=I_UNDERSTAND_THIS_BROADCASTS_BASE_SEPOLI
 pnpm deploy:base-sepolia
 ```
 
-该入口部署 `UVPStateMachine`、七个冻结 modules（stage patch、plan metadata、derived signal、dock registry、file resource、lens、identity registry）、`UVPDeploymentRegistry` 和 `UVPIdentityRegistry`，登记 deployment，并写入地址清单（`uvp-eth.addresses.v1`）。它是 contract-only 入口：到此为止，不注册 Plan——plan/order smoke 由下面的 bootstrap 入口继续。
+该入口部署 5 个核心冻结合约——`UVPStateMachine`（链接 `UVPPlanRegistration` 与 `UVPSignalSubmission` 两个库）以及 2 个冻结外部模块槽（`UVPStagePatchModule`、`UVPIdentityRegistry`）——外加独立外围合约（`UVPDockController`、`UVPStageTagAnchor`、`UVPComplianceAnchor`），并写入地址清单（`uvp-eth.addresses.v1`）。它是 contract-only 入口：到此为止，不注册 Plan——plan/order smoke 由下面的 bootstrap 入口继续。
 
 ## 部署并运行协议 Smoke
 

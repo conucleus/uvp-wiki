@@ -10,41 +10,38 @@ status: verified
 
 > 前置阅读：[Executor](../core/executor.md)
 
-Order App 和 uvp-client 都是 signal producer 的入口，但用户与运行位置不同：Order App 是浏览器里的人工订单流程；uvp-client 是同一套签名/构造/提交能力的公共库与执行者 CLI。完整说明见 [UVP Client](uvp-client.md)。
+Order App 和 `@uvp-eth/uvp-client` 都是 signal producer 的入口，但用户与分层位置不同：Order App 是面向人工参与者的浏览器订单应用（维护在 `uvp-eth` 之外的独立应用仓）；`@uvp-eth/uvp-client` 是 `uvp-eth` 提供的浏览器安全纯链客户端 SDK，供 Order App、宿主前端与外部自动化工具复用。完整说明见 [UVP Client](uvp-client.md)。
 
 ## 执行入口
 
 | 入口 | 适合谁 | 事实边界 |
 | --- | --- | --- |
-| Order App（浏览器） | 普通参与者：开单、邀请、接受、任务、订单房间。 | 通过 `uvp-client/browser` 消费 Product DTO、注入钱包与 typed data，不拥有订单状态。 |
-| `uvp-client/browser` | 宿主应用（含 Order App 与 used-car host）。 | 注入 EIP-1193 provider 与 session；不读 env/localStorage/私钥。 |
-| `uvp-client/headless` | 企业脚本、supervised agent、未来 MCP、chain executor。 | 私钥只从显式 env 读取；watcher/job store 是执行工具状态。 |
-| `uvp-client/cli` | 执行者与运维在终端运行 watch/signal/doctor/wallet。 | 不提供 server；不创建订单授权。 |
+| Order App（外部应用仓浏览器前端） | 普通参与者：开单、任务处理、订单房间与证明回看。 | 经 `@uvp-eth/uvp-client`（`/core` 与 `/chain-read`）或应用 BFF 消费链上投影与钱包签名，不拥有订单状态。 |
+| `@uvp-eth/uvp-client/core` | 宿主前端、Order App、执行者或适配器。 | 纯链合约读写、EIP-712 签名组装、Multicall3 `readOrderAdmissibleSignals`（调用 `UVPStateMachine.signalAdmissionVerdict`）与事件回放辅助；不读 env/localStorage，不持有私钥。 |
+| `@uvp-eth/uvp-client/chain-read` | 需要查询 `/chain/*` 链投影的前端、脚本或 BFF。 | 只读访问 `uvp-chain-services` 的 `/chain/*` 通用链读端点；不改变链上状态。 |
 
-Order App 是人的订单界面；uvp-client 是自动化、宿主集成与执行者的公共客户端。两者最终都落回同一套链上授权与事件证明。
+Order App 是人的订单界面；`@uvp-eth/uvp-client` 是宿主集成、前端与自动化工具共享的纯链 SDK。两者最终都落回同一套链上授权与事件证明。
 
 ## Order App
 
-`uvp-order-app/app` 只保留单一参与者流程：
+Order App 面向人工参与者，只保留清晰的业务履约流程（位于独立应用仓）：
 
-- 钱包会话与参与者身份。
-- 订单草稿 → 邀请 → buyer EIP-712 finalize。
-- 邀请接受与订单房间读面。
+- 钱包连接与参与者身份核对；
+- 计划载入/开单与订单房间读面；
+- 任务待办、凭证指纹准备、钱包确认签名与证明回看。
 
-普通用户界面不暴露 HookPlan、sourceId、signalId、ABI、calldata 或 gas 细节。其 Product transport、wallet 签名与 typed-data 校验来自 `@uvp-eth/uvp-client/browser`。
+普通用户界面不暴露 HookPlan、sourceId、signalId、ABI、calldata 或 gas 细节。其纯链读写、typed-data 组装与 `/chain/*` 读取能力来自 `@uvp-eth/uvp-client`（`/core` 与 `/chain-read`）。
 
 ## UVP Client
 
-`uvp-client/package` 是公共客户端，四个入口分工：
+`uvp-client/package` 是浏览器安全的纯链客户端 SDK，仅暴露两个子路径入口（不提供 `uvp-client/node`、`browser`/`headless` 分拆入口或 CLI）：
 
 | 入口 | 用途 |
 | --- | --- |
-| `/core` | transport、chain target、signal build/decode/submit、validation、evidence。 |
-| `/browser` | Product V3 客户端、EIP-1193 签名、session/deadline/format、typed-data 校验。 |
-| `/headless` | 私钥钱包、watcher、watch 状态、doctor。 |
-| `/cli` | 执行者命令 wallet/doctor/watch/signal。 |
+| `@uvp-eth/uvp-client/core` | 链目标配置、核心与外围合约读写、signal 与阶段文件构造/签名/提交、validation、evidence hash，以及 Multicall3 `readOrderAdmissibleSignals`。 |
+| `@uvp-eth/uvp-client/chain-read` | 面向 `uvp-chain-services` `/chain/*` 只读端点的类型安全 HTTP 客户端。 |
 
-链原生执行者走 headless watcher + `chain-signal`；宿主应用走 browser 入口；两者共享 core 的构造与提交实现，不各自复制 transport。
+无论是人工前端还是企业脚本/受控自动化工具，都通过同一套纯链构建与读面接入，自行管理钱包接入或受控密钥边界，不各自复制 ABI、typed data 或 transport。
 
 ## 共同边界
 

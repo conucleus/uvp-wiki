@@ -7,45 +7,42 @@ status: verified
 
 # Indexer and Projections
 
-The indexer is the replay entry point of the rebuildable service layer. It reads `UVPDeploymentRegistry`, `UVPStateMachine`, and `UVPIdentityRegistry` events from chain, normalizes logs into internal service events, and projects views that Product, Store, uvp-client, and ops can query.
+The indexer is the replay entry point of the rebuildable service layer. It reads core contract (`UVPStateMachine`, `UVPStagePatchModule`, `UVPIdentityRegistry`) and peripheral contract (`UVPDockController`, `UVPStageTagAnchor`, `UVPComplianceAnchor`) events from chain, normalizes logs into internal service events, and projects normalized relational Postgres views served via `/chain/*` generic reads.
 
-It is responsible for replaying facts and building read models. The projection database lets the UI quickly query orders, tasks, proof, and trust; after the database is wiped it must be rebuildable from the configured deployment block.
+It is responsible for replaying facts and building read models. The projection database lets upper-layer apps and clients quickly query orders, plans, stage files, Docks, and supplier status; after the database is wiped it must be rebuildable from the configured deployment block.
 
 ## Code Entry Points
 
 | File | Responsibility |
 | --- | --- |
 | `src/indexer/viem-event-source.ts` | Reads contract logs from EVM RPC and preserves chain id, contract address, block, tx, and log index. |
-| `src/indexer/events.ts` | Normalizes raw contract logs into `ChainEvent`, including state-machine, Identity Registry, and deployment registry events. |
-| `src/indexer/service.ts` | Indexer runtime entry point, supporting normal sync and `rebuild:indexer`. |
-| `src/indexer/replay.ts` | Unified event ordering and replay orchestration; `rebuildOrderProjections` is the single projection-rebuild entry. |
-| `src/indexer/projections/` | Per-object projection rebuild files: `order.ts`, `signal.ts`, `stage.ts`, `stage-files.ts`, `dock.ts`, `plan.ts`, `proof.ts`, `snapshot.ts`, `task.ts`. |
-| `src/projection/plan-artifacts.ts`, `dock-artifacts.ts` | Postgres stores and index resolvers for the compiled-plan and Dock artifact tables; a missing artifact fails closed. |
-| `src/cli/record-plan-artifact.ts`, `record-dock-artifact.ts` | Production write entries for `plan_artifacts` / `dock_artifacts` (artifact identity checked). |
-| `src/indexer/identity-projections.ts` | Rebuilds subject/account identity projections from Identity Registry events. |
-| `src/storage/projection-store.ts` | Projection store contract, implemented by the Postgres adapter (Postgres-only). |
+| `src/indexer/events.ts` | Normalizes raw contract logs into `ChainEvent`, covering core state-machine, module, and peripheral contract events. |
+| `src/indexer/service.ts` | Indexer runtime entry point, supporting normal sync and rebuild. |
+| `src/indexer/replay.ts` | Unified event ordering and replay orchestration. |
+| `src/indexer/projections/` | Per-object projection rebuild files (orders, signals, stage assignments, stage files, plans, Docks and `DockLink`s, supplier status, and compliance anchors). |
+| `src/projection/plan-artifacts.ts` | Postgres store for immutable recorded `plan_artifacts` used for capability vocabulary enrichment; a missing artifact fails closed. |
+| `src/storage/projection-store.ts` | Normalized relational Postgres projection store (Postgres-only). |
 
 ## Input Events
 
-The indexer must handle at least three sources:
+The indexer consumes core and peripheral on-chain event sources:
 
 | Source | Representative events | Projection purpose |
 | --- | --- | --- |
-| `UVPDeploymentRegistry` | Active deployment / cutover events. | Know the current state-machine address, deployment version, and release context. |
-| `UVPStateMachine` | `OrderRegistered`, `SignalSubmitted`, `HookStatusChanged`, `HookReady`, `TimerPoked`, `StageSupplierPatchApplied`, `StageDockSupplierSelected`, `DockBindingPoked`, `DockOutputSubmitted`, `StageFileWritten`. | Rebuild orders, tasks, stage suppliers, dock bindings and windows, stage file maps, status, timelines, and proof rows. |
-| `UVPIdentityRegistry` | `IdentityBindingRegistered`, `IdentityBindingRevoked` (subject namespace); `SupplierRegistered`, `SupplierStatusChanged` (supplier namespace). | Rebuild the subject/account identity directory and the supplier SID/account/status projection; never filters Plans or capability. |
+| `UVPStateMachine` & `UVPStagePatchModule` | `PlanCommitted`, `PlanFinalized`, `OrderRegistered`, `OrderTriggered`, `SignalSubmitted`, `HookStatusChanged`, `HookReady`, `TimerPoked`, `StageSupplierAssigned`, `StageSupplierPatchApplied`, `StageFileWritten`. | Rebuild plans, orders, stage supplier assignments, stage file maps, hook status, and event timelines. |
+| `UVPIdentityRegistry` | `SupplierRegistered`, `SupplierRegistrarSet`, `SupplierStatusChanged`. | Rebuild supplier UUID SIDs, permanent bound accounts, and `pending/active/suspended/revoked` status projections (no subject namespace). |
+| `UVPDockController` | `DockRegistered`, `DockLinkBound`, `DockOutputSubmitted`, `DockOutputDeferred`, `DockLinkReconciled`. | Rebuild static Dock templates, unidirectional `DockLink` bindings, and output emissions (live A/B windows are read directly from `UVPDockController.dockOutputWindow`). |
+| `UVPStageTagAnchor` & `UVPComplianceAnchor` | `StageTagSet`, `DisclosureRootAnchored`, `DisclosureCommitted`, `AttestationRevoked`. | Rebuild stage KV tags, blinded disclosure commitments, and attestation revocations (`/chain/identity-state`). |
 
 ## Output Projections
 
 | Projection | Consumers | Notes |
 | --- | --- | --- |
-| Order projection | Product API, Store order search. | Must carry `chainId`, `stateMachineAddress`, and `deploymentId`. |
-| Task projection | Order App, uvp-client, Product `/me/tasks`. | Derived from hook readiness and assigned-supplier authority, not manual backend assignment. |
-| Timeline projection | Product proof, Store runtime proof. | Every row must trace back to a tx/block/event. |
-| Proof projection | UI proof drawer, audits, release evidence. | Stores event proof, not plaintext evidence. |
-| Identity projection | Store catalog, Product catalog, supplier directory. | Revoked stays displayed as revoked/blocked. |
-| Dock projection | Chain read snapshot, Store dock read faces. | Static Docks (`uvp.dock.v1`) and bindings (`uvp.dockBinding.v1`): binding identity and output emission come from events; current A/B windows are a read-time live enrichment from the `dockOutputWindow` view and are never persisted. |
-| Sync status | Readiness, diagnostics, reconcile. | Exposes finality/reorg/sync lag; syncing states stay pending. |
+| Order projection | `/chain/orders*` generic chain reads. | Must carry `chainId`, `stateMachineAddress`, and composite `(planId, orderId)`. |
+| Plan projection | `/chain/plans*`, `admissions`, `triggers`. | Enriched with immutable recorded `plan_artifacts` for capability vocabulary. |
+| Supplier & identity projection | `/chain/suppliers*`, `/chain/identity-state`. | Derived from `UVPIdentityRegistry` and `UVPComplianceAnchor`; revoked stays displayed as revoked. |
+| Dock projection | `/chain/docks*`, `/chain/dock-links/:linkId`. | Static Docks and unidirectional `DockLink`s come from `UVPDockController` events; historical window times are neither on chain nor persisted. |
+| Sync status | `/chain/sync-state`, `/readyz`, `/admin/diagnostics`. | Exposes finality/reorg/sync lag; syncing states stay pending. |
 
 For DTO field definitions, see [Product DTO](../product/dto.md).
 
@@ -59,9 +56,9 @@ Authoritative source: the composition of the projection key follows the implemen
 projection key = chainId + stateMachineAddress + planId + orderId
 ```
 
-## Relation to Statemachine Replay
+## Relation to Hook-Core Replay
 
-`uvp-protocol/packages/statemachine/` provides a reference reducer and replay tests (see [Event Replay](../state-machine/replay.md)) that prove state-machine semantics have not drifted. The Chain Services indexer builds product projections from real chain events. Both work after on-chain facts exist; the contract remains the source of runtime decisions.
+`uvp-protocol/packages/hook-core/` provides the chain-event replay oracle (`replayChainEvents` / `compareChainEvents`; see [Event Replay](../state-machine/replay.md)) that proves state-machine semantics have not drifted. The Chain Services indexer builds pure read-only projections from real chain events. Both work after on-chain facts exist; the contract remains the source of runtime decisions.
 
 ## Boundaries
 

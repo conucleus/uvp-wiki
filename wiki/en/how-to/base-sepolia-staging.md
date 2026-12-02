@@ -39,7 +39,7 @@ UVP_BASE_SEPOLIA_BROADCAST_CONFIRMATION=I_UNDERSTAND_THIS_BROADCASTS_BASE_SEPOLI
 pnpm deploy:base-sepolia
 ```
 
-This entry deploys `UVPStateMachine`, the seven frozen modules (stage patch, plan metadata, derived signal, dock registry, file resource, lens, identity registry), `UVPDeploymentRegistry`, and `UVPIdentityRegistry`, records the deployment, and writes the address manifest (`uvp-eth.addresses.v1`). It is the contract-only entry: it stops here and does not register a Plan — the plan/order smoke continues in the bootstrap entry below.
+This entry deploys the 5 frozen core contracts — `UVPStateMachine` (linked with `UVPPlanRegistration` and `UVPSignalSubmission`) and the 2 frozen external module slots (`UVPStagePatchModule` and `UVPIdentityRegistry`) — along with the standalone peripheral contracts (`UVPDockController`, `UVPStageTagAnchor`, `UVPComplianceAnchor`), and writes the address manifest (`uvp-eth.addresses.v1`). It is the contract-only entry: it stops here and does not register a Plan — the plan/order smoke continues in the bootstrap entry below.
 
 ## Deploy and Run the Protocol Smoke
 

@@ -36,7 +36,7 @@ Protocol facts need support from on-chain events:
 - The plan is published on chain.
 - The order is registered.
 - The signal is submitted.
-- The supplier's subject/account binding is registered.
+- The supplier's SID is registered in `UVPIdentityRegistry` with status `active`.
 - A Zhixu has passed material review (publication).
 - An executor has become the active executor.
 

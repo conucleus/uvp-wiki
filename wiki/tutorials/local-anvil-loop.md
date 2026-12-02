@@ -14,7 +14,7 @@ status: verified
 ```text
 Zhixu -> HookPlan -> OnchainHookPlan -> commitPlan+finalizePlan / submitSignal(orderId=0)
   -> submitSignal/pokeTimer -> HookReady/HookStatusChanged
-  -> statemachine chain replay oracle
+  -> hook-core chain replay oracle (replayChainEvents / compareChainEvents)
 ```
 
 ## 前置条件
@@ -37,7 +37,7 @@ anvil --host 127.0.0.1 --port 8545 --chain-id 31337
 pnpm deploy:local
 ```
 
-该入口只接受 loopback RPC，部署当前 State Machine、冻结 modules、Deployment Registry 和 Identity Registry，并写入地址清单。
+该入口只接受 loopback RPC，部署 5 个核心冻结合约（`UVPStateMachine` 及链接库 `UVPPlanRegistration` / `UVPSignalSubmission`，以及 2 个冻结外部模块槽 `UVPStagePatchModule`、`UVPIdentityRegistry`）与独立外围合约（`UVPDockController`、`UVPStageTagAnchor`、`UVPComplianceAnchor`），并写入地址清单。
 
 ## Happy Path Self Update
 
@@ -48,15 +48,15 @@ uvp-deploy/qa/scripts/bootstrap-local-anvil.sh --self-update
 脚本会：
 
 1. 启动或连接本地 Anvil。
-2. 构建 workspace 和合约。
-3. 部署 `UVPDeploymentRegistry`、`UVPIdentityRegistry`、`UVPStateMachine` 与七个 modules（stage patch、derived signal、dock registry、plan metadata、lens、file resource、identity registry），并冻结 modules。
+2. 构建 workspace 和全部合约包（`uvp-contracts`、`uvp-dock`、`uvp-periphery`）。
+3. 部署 5 个核心冻结合约——`UVPStateMachine`（链接 `UVPPlanRegistration` 与 `UVPSignalSubmission`）、`UVPStagePatchModule`、`UVPIdentityRegistry`——冻结 2 个外部模块槽，并部署独立外围合约（`UVPDockController`、`UVPStageTagAnchor`、`UVPComplianceAnchor`）。
 4. 编译 UVP update Zhixu YAML，目标为 `platform.type=blockchain`、
    `platform.provider=eth`、`platform.network=base`。
 5. 由 publisher 签名并发布当前 Plan。
-6. 由出生阶段 assigned supplier account 签署 `UVPStateMachineSignalSubmission`，以空 `orderId` 创建 Order。
+6. 由出生阶段 assigned supplier account（须在 `UVPIdentityRegistry` 处于 `active`）签署 `UVPStateMachineSignalSubmission`，以空 `orderId` 创建 Order。
 7. 提交链上 Signals。
 8. 对 `HookReady`、`HookStatusChanged`、`TimerPoked` 做 replay oracle 校验。
-9. `--self-update` 模式部署下一套 State Machine 与冻结 modules，登记 deployment cutover，并验证旧 Order 仍绑定原 Plan。
+9. `--self-update` 模式部署下一套 `UVPStateMachine` 与冻结模块并登记新部署记录，验证旧 Order 仍绑定原 Plan。
 
 ## Failure Branch
 
@@ -103,22 +103,16 @@ uvp-deploy/qa/scripts/bootstrap-local-anvil.sh
 
 它会部署当前合约和冻结模块，编译并发布 Plan，创建 Order，由出生阶段 assigned supplier account 提交场景 Signal，并核对链事件与回放结果。
 
-随后配置 Chain Services 使用生成的地址清单：
+随后配置 Chain Services 使用生成的地址清单与 Postgres（参见[运行服务和前端](../how-to/run-services-and-apps.md)）：
 
 ```bash
-UVP_ADDRESS_MANIFEST=uvp-deploy/deploy/addresses/anvil.local.json \
+cd uvp-chain-services/service
+UVP_ADDRESS_MANIFEST=../../uvp-deploy/deploy/addresses/anvil.local.json \
 UVP_RPC_URL=http://127.0.0.1:8545 \
-pnpm --filter @uvp-eth/chain-services dev:api
+CHAIN_SERVICES_MIGRATIONS_AUTO_RUN=true \
+./scripts/with-postgres.sh --env CHAIN_SERVICES_DATABASE_URL -- pnpm dev:api
 ```
 
-启动 Order App：
+面向用户的 Order App 与产品前端位于 `uvp-eth` 之外的独立应用仓，启动时将其链配置指向上述本地 RPC、地址清单中的合约地址以及本地 `chain-services` `/chain/*` 读面即可。
 
-```bash
-VITE_UVP_STATE_MACHINE=<address from uvp-deploy/deploy/addresses/anvil.local.json> \
-VITE_CHAIN_ID=31337 \
-VITE_RPC_URL=http://127.0.0.1:8545 \
-VITE_UVP_FROM_BLOCK=0 \
-pnpm --filter @uvp-eth/order-app dev
-```
-
-Product API 的 Order、Task、Plan 发布和 proof 来自链上投影；Store 供应商能力与匹配资料仍是链下数据。这条边界的正式表述见[协议边界](../concepts/protocol-boundaries.md)。
+链读服务的 Order、Plan、Dock、Supplier 与身份投影全部来自链上事件；Store 供应商能力与匹配资料仍是链下数据。这条边界的正式表述见[协议边界](../concepts/protocol-boundaries.md)。

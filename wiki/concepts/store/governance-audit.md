@@ -53,7 +53,7 @@ Store 应区分 read、nucleation_operator、operator、reviewer、governance_ad
 | 某个 metadata 字段、platform tag 或 contact 被修改。 | supplier 已经 trusted。 |
 | 某个凝结核提交了设计材料或发布材料。 | Store reviewer 已完成审核，或 publisher 已签名发布。 |
 | 某个 governance request 被创建或广播尝试。 | tx 已经被链接受并 index。 |
-| 某个 Dock 声明草稿或试配记录被保存或 review。 | Dock 已经注册（`DockRegistered`）、binding 已经建立（`StageDockSupplierSelected` + `dock_link` 文件项），或 output 已经发射（`DockOutputSubmitted`）。 |
+| 某个 Dock 声明草稿或试配记录被保存或 review。 | 外围 `UVPDockController` 已注册 Dock（`DockRegistered`）、已建立 `DockLink`（`DockLinkBound`），或已发射 output（`DockOutputSubmitted`）。 |
 
 Public claim 只有在对应链事件被观察到后才成立。
 

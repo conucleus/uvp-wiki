@@ -25,7 +25,7 @@ Evidence 和 proof 子系统处理链下材料的句柄、hash、metadata 和证
 
 ## File Resource 是应用资源声明
 
-File Resource 是应用可解释的资源声明：`fileType`（开放字符串）与其余 opaque payload 由应用定义，可携带 object namespace、URI policy、metadata/content hash；链上运行时只保存 `StageFile{key, payload}` 与 `StageFileWritten`，正文留在 S3、R2、私有对象存储或本地 rehearsal adapter。完整模型见 [File Resources](../core/file-resources.md)。
+File Resource 是应用可解释的资源声明：静态 `fileResources` 与 `executor.selectableResource` 的条目值为任意不透明非空合法 JSON（不要求 `fileType` 字段，core 原样透传），可由应用携带 object namespace、URI policy、metadata/content hash；链上运行时由 `UVPStateMachine` 直接保存 `StageFile{key, payload}` 与 `StageFileWritten`，正文留在 S3、R2、私有对象存储或本地 rehearsal adapter。完整模型见 [File Resources](../core/file-resources.md)。
 
 ## Proof verifier 做什么
 
@@ -37,7 +37,7 @@ File Resource 是应用可解释的资源声明：`fileType`（开放字符串�
 Proof verifier 的边界：
 
 - 货物是否真的送达由业务参与方、证据和各自的审查流程判断。
-- `UVPIdentityRegistry` 的 subject 绑定只表达线下主体与链上账户的关系，supplier 命名空间只表达 SID/account/active 状态；两者都不认证供应商能力或信誉，能力/信誉属于 Store 链下经营数据。
+- `UVPIdentityRegistry` 只表达供应商 SID、永久绑定账户与 `pending/active/suspended/revoked` 状态，盲化披露承诺与凭证撤销由外围 `UVPComplianceAnchor` 锚定；二者都不认证供应商能力或信誉，能力/信誉属于链下 Store 经营数据。
 - object handle 可访问性不能生成 `SignalSubmitted`。
 - hash 对齐是证明条件；hook ready 来自状态机事件。
 

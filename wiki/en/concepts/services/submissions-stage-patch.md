@@ -34,13 +34,13 @@ prepare UVPStateMachineSignalSubmission typed data
 | Stage file write | The target stage's `{key, payload}` map within one order. | The body stays off chain; the same key overwrites and the call is atomic; event `StageFileWritten`. |
 
 - Stage supplier patch entry: `UVPStagePatchModule.applyStageSupplierPatch` / `applyStageSupplierPatchFor` (with `previousSupplierId` distinguishing assign / handoff; `candidateProof` membership proof), event `StageSupplierPatchApplied`.
-- Dock supplier selection: `selectStageDockSupplier` / `selectStageDockSupplierFor` selects once, event `StageDockSupplierSelected`; binding and output emission events are `DockBindingPoked` / `DockOutputSubmitted`.
-- Stage file write entry: `submitSignal`'s `files: StageFile[]` (`signalId == 0` is a pure file write), applied by `UVPFileResourceModule.applyStageFiles` with the same key overwriting.
+- Peripheral Dock binding and reconciliation: `UVPDockController.bindLink` / `bindLinkPair` establishes a unidirectional `DockLink` (`DockLinkBound`), and `reconcile` / `reconcileOutput` reconciles outputs (`DockLinkReconciled` / `DockOutputSubmitted` / `DockOutputDeferred`).
+- Stage file write entry: `submitSignal`'s `files: StageFile[]` and `fileWriterProof` (`signalId == 0` is a pure file write), written directly by `UVPStateMachine` (via the `UVPSignalSubmission` linked library) with same-key overwrite, emitting `StageFileWritten`.
 - Both actions are order-level facts and the projection rebuilds them from the same event stream; typed data, call builders, and digests are maintained by `uvp-client/package/src/core/` and `uvp-protocol/packages/protocol-bindings/`.
 
 ## Projection Entries
 
-The chain-services projection entries are `src/indexer/projections/stage.ts` (`StageSupplierPatchApplied` / `StageDockSupplierSelected` / hook lifecycle), `src/indexer/projections/stage-files.ts` (`StageFileWritten`), and `src/indexer/projections/dock.ts` (bindings and outputs); generic chain reads live in `src/api/routes/chain-read.ts`.
+The chain-services projection entries live under `src/indexer/projections/` (covering `StageSupplierPatchApplied`, `StageFileWritten`, `DockRegistered`, `DockLinkBound`, `DockOutputSubmitted`, and hook lifecycle); generic chain reads live in `src/api/routes/chain-read.ts`, `chain-plans-docks.ts`, and `chain-suppliers.ts`.
 
 ## Boundaries
 

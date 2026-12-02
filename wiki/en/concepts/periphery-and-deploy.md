@@ -30,8 +30,8 @@ Scenario adapters may demonstrate how funding, guarantees, customs clearance, lo
 `uvp-deploy/` is this repository's deployment domain, split by lane: `deploy/` (release) holds deployment/broadcast scripts, manifests, the compatibility matrix, and release records; `qa/` holds the local Anvil bootstrap, the local product loop, and chaos; `ops/` holds the operator console and runbooks. The release lane is responsible for:
 
 - Base Sepolia staging.
-- Release gates.
-- Deployment registry records.
+- Release gates and compatibility matrix verification (`uvp-stack.v1.json`).
+- Address manifests (`uvp-eth.addresses.v1`) and release records.
 
 Deployment state must not be written to a sibling deployment repository outside this repo as the source of truth for uvp-eth.
 

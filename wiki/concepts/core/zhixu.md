@@ -9,7 +9,7 @@ status: verified
 # 秩序 (Zhixu) DSL
 
 > 前置阅读：[核心概念](../README.md)
-`Zhixu` 是“秩序”的拼音。在本仓库里，秩序 (Zhixu) 是凝结核设计出的可复用协作规则书：用 DSL 声明一类可复用的生产关系——有哪些阶段、每个阶段在哪条 source 因果链上、接收什么 signal、发出什么 signal、是否承担出生入口（`sendSignals` 条目上的 `trigger: true`）、默认 executor 是谁（静态 plain executor，或由 `supplierType: dock` 声明、运行期选定的 dock 执行者）、哪些阶段能为其他阶段选择 executor、需要哪些文件资源，以及跨秩序协作时对端需要声明哪些静态 Dock。
+`Zhixu` 是“秩序”的拼音。在本仓库里，秩序 (Zhixu) 是凝结核设计出的可复用协作规则书：用 DSL 声明一类可复用的生产关系——有哪些阶段、每个阶段在哪条 source 因果链上、接收什么 signal、发出什么 signal、是否承担出生入口（`sendSignals` 条目上的 `trigger: true`）、默认 executor 是谁（静态 plain executor，或省略 `executor` 块、运行期由 selector 指派的 dynamic 阶段）、哪些阶段能为其他阶段选择 executor、需要哪些文件资源，以及跨秩序协作时通过独立外围 `kind: Dock` 文档声明的 A→B 映射。
 
 代码入口是 `uvp-protocol/packages/compiler/src/types/index.ts` 的 `ZhixuDefinition`。订单 (Order) 是这份规则书编译、注册之后的一次运行实例。字段与语义的权威是语言层正本 `uvp-core/docs/zhixu-dsl-grammar.md`；本页只给概念入口。
 
@@ -43,6 +43,7 @@ spec:
     - name: intake
       source: customer
       sendSignals: [{name: requested, trigger: true}, {name: str}, {name: cmp}, {name: err}]
+      selectedStages: [supplier_sourcing]
       executor:
         supplierType: organization
         supplierID: "{{ .intake_executor_uid }}"
@@ -51,11 +52,9 @@ spec:
       receiveSignals:
         SCOPE_READY: customer::intake.cmp
       sendSignals: [{name: str}, {name: cmp}, {name: err}]
-      executor:
-        supplierType: dock
 ```
 
-这段示例说明三件事：`intake` 把 `requested` 声明为出生信号——空 `orderId` 提交命中后建单并写首事实；`supplier_sourcing` 通过 `receiveSignals` 等待订单内的同单事实；`supplier_sourcing` 是 dock 阶段——执行者由运行期一次性选定，跨秩序 A→B 的发射条件由另一份独立 `kind: Dock` 文档声明：
+这段示例说明三件事：`intake` 把 `requested` 声明为出生信号——空 `orderId` 提交命中后建单并写首事实；`supplier_sourcing` 通过 `receiveSignals` 等待订单内的同单事实；`supplier_sourcing` 省略 `executor` 块，是 dynamic 阶段（由 `intake` 通过 `selectedStages` 在运行期指派供应商，包括指派给外围 `UVPDockController`）。协议内核不含 `supplierType: dock`，跨秩序 A→B 的发射条件由另一份独立外围 `kind: Dock` 文档声明：
 
 ```yaml
 apiVersion: uvp/v0
@@ -97,10 +96,10 @@ Dock 声明与 binding 的运行期语义见 [Executor](executor.md) 和语言�
 | `source` | 该阶段 signal 所属的因果链（秩序内局部命名空间，可被多个阶段共享）；用户角色由 Product/authorization 另行解释。 |
 | `sendSignals` | 出站信号声明，条目是对象 `{name, validWhen?, trigger?}`：`name` 必填且归一后不可重复；`validWhen` 是发射适格声明（表达式列表，见 [Signal](signal.md)）；条目标记 `trigger: true` 即出生信号。 |
 | `receiveSignals` | 同单 hook：通道名 → Hook DSL 表达式，只在本订单上下文求值。 |
-| `executor` | 执行者声明：plain（`individual`/`organization` + `supplierID`）或 `supplierType: dock`（运行期选定）。 |
+| `executor` | 执行者声明：plain（`individual`/`organization` + `supplierID`）；省略 `executor` 块即为 dynamic 阶段（须被其他阶段 `selectedStages` 覆盖）。协议内核不含 `supplierType: dock`。 |
 | `selectedStages` | 当前阶段能为哪些目标阶段选择/绑定 executor。 |
-| `fileResources` | 阶段协议、证据要求、资源清单等链下资源句柄。详见 [File Resources](file-resources.md)。 |
-| `fileWriters` | 跨阶段文件写授权 allowlist：声明哪些阶段可以写本阶段的文件映射（本阶段自身隐式可写、不自引用）。 |
+| `fileResources` | 不透明非空合法 JSON 资源映射（键名非空且无首尾空白，不要求 `fileType`；core 原样透传）。详见 [File Resources](file-resources.md)。 |
+| `fileWriteTargets` | 跨阶段文件写授权 allowlist：声明本阶段可以写哪些目标阶段的文件映射（本阶段自身隐式可写、不自引用），编译为 `UVP_FILE_WRITER_BINDING_V1` 叶并折叠进 `capabilitiesRoot`。 |
 
 编译器把 stage 的 `name` 直接作为 `stageIdentifier`。例如 `supplier_sourcing` 会被哈希为链上的 `stageId`。
 
@@ -127,43 +126,41 @@ receiveSignals:
   SCOPE_READY: customer::intake.cmp
 ```
 
-跨秩序没有 Hook DSL 形式的订阅：B 侧发布独立 `kind: Dock` 文档声明 A→B 发射条件，目标阶段声明 `executor.supplierType: dock`，运行期在挂接 stage 建立 binding 后由 dock 发射把 B 输出写成本订单事实。
+跨秩序没有 Hook DSL 形式的订阅：目标秩序对 Dock 零感知，跨秩序 A→B 发射条件写在独立外围 `kind: Dock` 文档里，由 `UVPDockController` 作为普通注册供应商在目标阶段被指派并经 `bindLink` 授权后，向目标订单提交常规签名信号。
 
 ## `selectedStages`
 
-`selectedStages` 是某个 stage 对目标 stage 的 stage supplier patch 能力。例如在报关闭环中，买家提交的阶段可以为 `complete` 指定具体 supplier。编译器把这个关系变成 selector binding，合约在 stage supplier patch 时检查这个 stage-to-target 绑定。
+`selectedStages` 是某个 stage 对目标 stage 的 stage supplier patch 能力。例如在协作闭环中，上游提交阶段可以为 `complete` 指定具体 supplier。编译器把这个关系变成 selector binding 并折叠进 `capabilitiesRoot`，合约在 stage supplier patch 时检查这个 stage-to-target 绑定。
 
 ```yaml
 selectedStages:
   - complete
 ```
 
-只有存在 selector binding 的 stage 才能为对应目标 stage 改 executor；patch 的目标必须命中 Plan 承诺的执行者候选集，出生阶段与 dock 阶段的执行者不走通用 patch。
+只有存在 selector binding 的 stage 才能为对应目标 stage 改 executor；候选阶段的 patch 目标必须命中 Plan 承诺的候选集（dynamic 阶段可指派任意 active SID），出生阶段不走通用 patch。
 
 ## `executor`
 
-`executor` 指向默认能力主体：
+`executor` 指向默认能力主体（省略整个 `executor` 块表示 dynamic 阶段）：
 
 | `supplierType` | 含义 |
 | --- | --- |
 | `individual` | 个体执行者。 |
 | `organization` | 组织、企业系统、服务商或团队。 |
-| `dock` | 由另一条秩序对接的 dock 执行者：定义面只声明类型，执行者身份在运行期由订单在挂接 stage 一次性选定，选中后固定。 |
 
-`supplierID` 只适用于 `individual`/`organization` executor（必填）。`supplierType: dock` 时不给 `supplierID`，该阶段必须以 `receiveSignals` 声明绑定面，且不进入 Plan 级执行者路由与候选集；选中/换选与 binding 建立见 [Executor](executor.md)。
+只要给出 `executor` 块，`supplierID` 即无条件必填（链轨为标准 36 字符小写 UUID，即 `UVPIdentityRegistry` 签发的 SID）。协议内核已移除 `supplierType: dock`；动态委派给外围 `UVPDockController` 的阶段按普通 dynamic 阶段或候选阶段建模，详见 [Executor](executor.md) 与 [Dock 与 Binding](../state-machine/docking.md)。
 
-## `fileResources` 与 `fileWriters`
+## `fileResources` 与 `fileWriteTargets`
 
-`fileResources` 记录阶段协议、证据要求、验收标准或资源引用。一个阶段可以指向链下 protocol 文件或对象存储资源；`fileType` 只要求非空字符串、值域开放（应用自定义，core 不解释），详见 [File Resources](file-resources.md)：
+`fileResources` 与 `executor.selectableResource` 均为不透明非空合法 JSON 资源映射（键名非空且无首尾空白，不要求对象形态或 `fileType` 字段；core 原样透传、不解释、不哈希），详见 [File Resources](file-resources.md)：
 
 ```yaml
 fileResources:
   sourcing_contract:
-    fileType: app_protocol_ref
     locator: "https://example.com/protocols/supplier-sourcing-v1.json"
 ```
 
-这些业务文件不进链。链上只记录 opaque `{key, payload}` 与 `StageFileWritten` 事件；运行期写入由 `UVPFileResourceModule` 承载（`StageFile{key, payload}`，同 key 覆盖），授权走 `fileWriters` allowlist。
+这些业务文件不进链。链上由 `UVPStateMachine` 直接记录 opaque `StageFile{key, payload}` 与 `StageFileWritten` 事件（同 key 覆盖），跨阶段写权走 writer 阶段的 `fileWriteTargets` allowlist（折叠进 `capabilitiesRoot`）。
 
 ## Zhixu、Plan、Order 的区别
 

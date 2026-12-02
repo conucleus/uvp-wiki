@@ -53,7 +53,7 @@ The Store should distinguish capabilities such as read, nucleation_operator, ope
 | A metadata field, platform tag, or contact was changed. | The supplier is already trusted. |
 | A Nucleus submitted design material or publication material. | The Store reviewer has completed review, or the publisher has signed publication. |
 | A governance request was created or a broadcast attempted. | The tx has been accepted by the chain and indexed. |
-| A Dock declaration draft or trial-pairing record was saved or reviewed. | The Dock is registered (`DockRegistered`), a binding exists (`StageDockSupplierSelected` + `dock_link` file record), or an output was emitted (`DockOutputSubmitted`). |
+| A Dock declaration draft or trial-pairing record was saved or reviewed. | Peripheral `UVPDockController` registered the Dock (`DockRegistered`), bound the `DockLink` (`DockLinkBound`), or emitted an output (`DockOutputSubmitted`). |
 
 A public claim only becomes true after the corresponding chain event is observed.
 

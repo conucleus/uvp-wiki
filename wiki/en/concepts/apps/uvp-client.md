@@ -10,79 +10,38 @@ status: verified
 
 > Prerequisite: [Order App vs UVP Client](order-app-vs-uvp-client.md)
 
-`@uvp-eth/uvp-client` is the public client SDK plus executor CLI: one package, four entries. It only signs, builds, submits, and reads chain/service facts; it never owns order state, sessions, private keys, or a server process.
+`@uvp-eth/uvp-client` is a browser-safe pure-chain client SDK: one package, two public entrypoints (with no `uvp-client/node` or server-only entry). It only builds, signs, submits, and reads on-chain facts and generic `/chain/*` projections; it never owns order state, sessions, private keys, or a server process.
 
 | Entry | Responsible for | Not responsible for |
 | --- | --- | --- |
-| `@uvp-eth/uvp-client/core` | transport/auth seam, chain target, signal build/decode/submit, validation, signing helpers, evidence hashing | browser/host policy, server |
-| `@uvp-eth/uvp-client/browser` | injected EIP-1193 signing, Product V3 client, session read model, deadline/format, product typed-data verification | env/localStorage/private keys |
-| `@uvp-eth/uvp-client/headless` | private-key wallet handling, `HookReady` watcher, watch state/job store, non-spending doctor | browser provider |
-| `@uvp-eth/uvp-client/cli` | executor commands: wallet, doctor, chain-once/chain-watch, chain-signal | any server/queue |
+| `@uvp-eth/uvp-client/core` | chain target config, core and peripheral contract read/write helpers, signal and stage-file build/sign/submit, validation, evidence hashing, and Multicall3 `readOrderAdmissibleSignals` reading `UVPStateMachine.signalAdmissionVerdict` | browser/host policy, business backend, private-key custody |
+| `@uvp-eth/uvp-client/chain-read` | browser-safe client and wire DTO decoders for `uvp-chain-services` `/chain/*` generic read endpoints | business DTOs, sessions, tx broadcast |
 
-ABI, EIP-712 typed data, and canonical hashes are single-sourced in `@uvp-eth/protocol-bindings`; chain-read DTOs are single-sourced in `@uvp-eth/chain-read-contract`, and product DTOs are owned by the application repository's `app-contract`.
+ABI, EIP-712 typed data, and canonical hashes are single-sourced in `@uvp-eth/protocol-bindings`; chain-read DTOs are single-sourced in `@uvp-eth/chain-read-contract`.
 
-## CLI
+## Core Entry and Live Admissible Signals
 
-```bash
-pnpm --filter @uvp-eth/uvp-client cli -- --help
-```
-
-- `wallet new|address`, `faucet info`: wallet material comes only from explicit env vars; private keys are never printed.
-- `doctor`: non-spending diagnostic over handler config, RPC chain id/head, state-machine contract code, and signer address; exits 1 when any check fails.
-- `chain-once` / `chain-watch`: scan `HookReady` and submit configured `submitSignal` calls. State defaults to `<state-dir>/jobs.json` and `cursor.json`; `--job-store memory` keeps it in-process.
-- `chain-signal`: build or broadcast one `submitSignal`; `--dry-run` only prints the deterministic call.
-
-```bash
-pnpm --filter @uvp-eth/uvp-client cli -- doctor \
-  --config uvp-client/package/fixtures/state-machine-executor.config.json
-
-pnpm --filter @uvp-eth/uvp-client cli -- chain-once \
-  --rpc-url http://127.0.0.1:8545 \
-  --chain-id 31337 \
-  --config uvp-client/package/fixtures/state-machine-executor.config.json \
-  --wallet-address 0x0000000000000000000000000000000000000002 \
-  --dry-run
-```
-
-`chain-once`/`chain-watch` exit 1 when a scan carries a non-benign error or a job ends failed/dead_letter. Retry/dead-letter are SDK functions (`retryStateMachineJob`, `deadLetterStateMachineJob`); the CLI no longer exposes a jobs command group.
-
-## Browser entry
-
-The host injects `baseUrl`, `fetch`, and the session-token reader; the package reads no env/localStorage/private keys.
+Per-order live admissible signals are not computed by a `uvp-chain-services` route; instead `@uvp-eth/uvp-client/core`'s `readOrderAdmissibleSignals` batches on-chain `UVPStateMachine.signalAdmissionVerdict` calls via Multicall3:
 
 ```ts
-import {
-  createProductClient,
-  getBrowserEthereumProvider,
-  requestProductSubmitSignature,
-  verifyInviteAcceptTypedData,
-} from '@uvp-eth/uvp-client/browser';
-
-const client = createProductClient({ baseUrl, getSessionToken: () => hostSessionToken() });
-const typedData = await client.prepareFinalize(draftId);
-await requestProductSubmitSignature(getBrowserEthereumProvider()!, typedData, walletAddress);
+import { readOrderAdmissibleSignals } from '@uvp-eth/uvp-client/core';
 ```
 
-Product API failures surface as `ProductError` with `kind`/`status`/`errorCode`; hosts branch on `unauthorized`/`forbidden`/`not_found`/`conflict`/`gone`/`unavailable` instead of parsing messages.
+All EIP-712 signing material comes from the caller's wallet or host provider; the package reads no env vars or `localStorage` and custodies no private keys.
 
-## Headless entry
+## Chain-Read Entry
 
 ```ts
-import {
-  createStateMachineWatcher,
-  createStateMachineHandlersFromConfig,
-  loadStateMachineHandlerConfig,
-  submitStateMachineSignal,
-} from '@uvp-eth/uvp-client/headless';
+import { ... } from '@uvp-eth/uvp-client/chain-read';
 ```
 
-Watcher semantics: finality buffer (default 1; explicit for non-local runtimes), block-hash cursor continuity, chunked `eth_getLogs`, exponential poll/resend backoff, and pid run claims. Receipts are awaited by default; an unconfirmed broadcast is never recorded as delivered. An empty payload is the protocol constant `bytes32(0)`, not missing data.
+The host injects `baseUrl` and `fetch` to read `uvp-chain-services` endpoints (`/chain/orders*`, `/chain/plans*`, `/chain/docks*`, `/chain/dock-links/:linkId`, `/chain/suppliers*`, `/chain/identity-state`, `/chain/sync-state`, `/chain/snapshot`) with typed decoders.
 
 ## Boundaries
 
 - No HTTP server, no database ownership, no business ruling.
 - No submitter authorization table; authority comes from `UVPStateMachine`'s `stage -> supplierId` facts and `UVPIdentityRegistry.accountOf`.
-- CLI/SDK never custodies keys; keys come from explicit env vars only.
-- Funding/guarantee/payment placeholders belong to application-repository adapter surfaces.
+- No `uvp-client/node` entry or default key custody; signing authority stays with the caller's wallet.
+- Funding/guarantee/payment adapters live in external standalone application repositories.
 
 See [Protocol boundaries](../protocol-boundaries.md) for invariants and [Order App vs UVP Client](order-app-vs-uvp-client.md) for the surface split.

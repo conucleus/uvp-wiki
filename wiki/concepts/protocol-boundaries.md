@@ -25,12 +25,12 @@ Store metadata 是读模型：供应商能力、标签、声誉、搜索排序�
 
 ## 身份边界
 
-链上执行身份只有一个来源：`UVPIdentityRegistry`。它把 SID 永久绑定到一个 account，并以 `pending/active/suspended/revoked` 状态约束可用性；`UVPStateMachine` 只按 `accountOf(effectiveSupplierId) + active` 解析某个阶段事实的提交者。其他登记表都不参与执行授权：
+链上执行身份只有一个来源：`UVPIdentityRegistry`。它只记录供应商 capability/account 绑定——把 UUID SID 永久 1:1 绑定到一个 account（直连或 EIP-712/EIP-1271 代付自注册），并以 registrar 门控的 `pending/active/suspended/revoked` 状态约束可用性；`UVPStateMachine` 只按 `accountOf(effectiveSupplierId) + active` 解析某个阶段事实的提交者。
 
-- `UVPIdentityRegistry` 的 subject 命名空间只登记线下 subject 与钱包的可撤销绑定（`IdentityBindingRegistered` / `IdentityBindingRevoked`），帮助解析"这个账户代表谁"；它不认证 Plan、不记录能力或信誉，不参与 StateMachine 发信权校验。同一 registry 的 supplier 命名空间（SID 铸造、永久 account 绑定、`pending/active/suspended/revoked`）才是执行身份来源，StateMachine 只读取这一命名空间。
-- `zhixu-registry`（`zhixu-store/registry`）是链下数据登记层（`ZhixuRecord`），不铸 SID、不参与链上执行授权。
+- `UVPIdentityRegistry` 不含 subject 命名空间或 `IdentityBinding`；线下主体披露与凭证撤销锚定属于独立外围合约 `UVPComplianceAnchor`（含 gasless EIP-712/EIP-1271 `commitDisclosureFor`），不参与 `UVPStateMachine` 发信权校验。
+- `zhixu-registry`（独立姊妹仓 `../zhixu-store`）是链下数据登记层（`ZhixuRecord`），不铸 SID、不参与链上执行授权。
 
-因此"把某个身份绑定当作发信权"不是实现细节，而是边界违规：新增执行/授权路径若读取身份绑定登记表，评审直接拒绝。详见 [Contracts 与 Registries](contracts-and-registries.md) 与 [Store or external institution](trust/domains.md)。
+因此任何链下档案或外围合规锚点都不能充当状态机发信权：新增执行/授权路径若绕过 `UVPIdentityRegistry` 的活跃 SID 校验，评审直接拒绝。详见 [Contracts 与 Registries](contracts-and-registries.md) 与 [信任域](trust/domains.md)。
 
 ## 授权与签名
 
@@ -40,7 +40,7 @@ Store metadata 是读模型：供应商能力、标签、声誉、搜索排序�
 
 ## Plan 生命周期
 
-Plan 通过 `commitPlan()` 提交并绑定 publisher 签名（PlanCommit 六字段：publisher / hooksHash / capabilitiesRoot / supplierBindingsRoot / fileWritersHash / deadline），再经 `finalizePlan()` 落定稿；只有 finalized Plan 可以创建 Order。Plan 身份由发布者与提交内容共同确定（`planId = hash(publisher, runtimePlanHash)`，runtime hash 域 `uvp.plan.runtime.v8`）。部署时冻结的 modules 不能被 owner 替换；升级必须部署新 StateMachine 并经 Deployment Registry 显式 cutover。详见 [Contracts 与 Registries](contracts-and-registries.md)、[Canonical Hash](artifacts/canonical-hashes.md) 与 [Plan 与订单生命周期](lifecycle.md)。
+Plan 通过 `commitPlan()` 提交并绑定 publisher 签名（PlanCommit 五字段：`publisher` / `hooksHash` / `capabilitiesRoot` / `supplierBindingsRoot` / `deadline`；signal capability、stage selector binding 与 `fileWriteTargets` 派生的 file-writer 绑定三类叶统一折叠进 `capabilitiesRoot`），再经 `finalizePlan()` 落定稿；只有 finalized Plan 可以创建 Order。Plan 身份由发布者与提交内容共同确定（`planId = hash(publisher, runtimePlanHash)`，runtime hash 域 `uvp.plan.runtime.v8`，preimage 为三元 `(hooksHash, capabilitiesRoot, supplierBindingsRoot)`）。部署时冻结的 2 个外部模块槽（`stagePatchModule`、`identityRegistry`）不能被 owner 替换；升级必须部署新 StateMachine 并通过新地址清单显式切换。详见 [Contracts 与 Registries](contracts-and-registries.md)、[Canonical Hash](artifacts/canonical-hashes.md) 与 [Plan 与订单生命周期](lifecycle.md)。
 
 ## 订单与证据边界
 

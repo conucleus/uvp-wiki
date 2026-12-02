@@ -11,28 +11,28 @@ status: verified
 
 It is a forkable off-chain service package. Any participant, nucleus, auditor, or third-party integration can download, fork, compile, and run its own instance; as long as it respects the ABI, event, EIP-712, canonical hash, and generic read API boundaries, different instances can rebuild the same class of fact views from the same set of chain events.
 
-Package boundary: chain indexer, projection, generic read API, proof verifier, and chain health. Business rows, wallet sessions, evidence/governance write paths, and submission orchestration belong to the application side (used-car/backend); the chain process only holds chain projections, broadcasts no transactions, and creates no business signatures.
+Package boundary: pure-TS, zero-Rust on-chain read-only indexer, normalized relational Postgres projections, `/chain/*` generic read API (including `/chain/suppliers` and `/chain/identity-state`), and ops endpoints, with zero Store or business coupling. Business rows, wallet sessions, evidence/governance write paths, and submission orchestration belong to external standalone application repositories; the chain process only holds chain projections, broadcasts no transactions, and creates no business signatures.
 
 ```text
-UVPDeploymentRegistry / UVPStateMachine / UVPIdentityRegistry events
-  -> chain-services indexer and replayed projections
-  -> plan_artifacts / dock_artifacts read projections
-  -> generic chain read API / uvp-client integration / ops views
+UVPStateMachine / UVPStagePatchModule / UVPIdentityRegistry / UVPDockController / UVPStageTagAnchor / UVPComplianceAnchor events
+  -> chain-services indexer and normalized Postgres projections
+  -> immutable recorded plan_artifacts for capability vocabulary enrichment
+  -> generic /chain/* read API / uvp-client /chain-read / ops views
 ```
 
 ## Why It Is Rebuildable
 
-Rebuildable means the source of facts remains on chain. Chain Services turns events into order/task/stage projections, proofs into DTOs, compiled plan/Dock artifacts into read projections, and the current Dock binding windows into live values. Every public conclusion it produces must be traceable back to chain events, signatures, notarized hashes, or replayable projections.
+Rebuildable means the source of facts remains on chain. Chain Services turns events into normalized relational Postgres projections (orders, plans, stage assignments, stage files, Docks and `DockLink`s, supplier status, and compliance anchors) enriched with immutable recorded `plan_artifacts` for capability vocabulary. Every public conclusion it produces must be traceable back to chain events, signatures, notarized hashes, or replayable projections.
 
 | Question | Source of truth | Chain Services' role |
 | --- | --- | --- |
-| Is the plan committed and finalized | `UVPStateMachine` event | Index, query, and display the plan projection. |
-| Has the order started; has the signal been submitted | Events such as `OrderRegistered`, `SignalSubmitted`, `HookReady` | Replay into orders, tasks, timelines, and proof rows. |
-| Stage suppliers and Dock bindings | `StageSupplierPatchApplied`, `StageSupplierAssigned`, `StageDockSupplierSelected`, `DockBindingPoked`, `DockOutputSubmitted` | Project supplier assignments, bindings, and output emission; current A/B windows are read live from `dockOutputWindow`. |
-| Stage file maps | `StageFileWritten` | Replay `key -> payload` in same-transaction log order. |
-| Which wallet does an offline subject correspond to | `UVPIdentityRegistry` event | Rebuild the identity binding projection for display names. |
-| Did the user sign a given business action | EIP-712 signer recovery and on-chain authority checks | Validate the payload; never sign for the user. |
-| Store workflow and business rows | Application-side workflow storage | Not on chain; on-chain proof or trust publication is displayed separately. |
+| Is the plan committed and finalized | `UVPStateMachine` event | Index, query, and serve `/chain/plans*` projections. |
+| Has the order started; has the signal been submitted | Events such as `OrderRegistered`, `SignalSubmitted`, `HookReady` | Replay into `/chain/orders*` order, stage, and hook projections. |
+| Stage suppliers and peripheral `DockLink`s | `StageSupplierPatchApplied`, `StageSupplierAssigned`, `DockRegistered`, `DockLinkBound`, `DockOutputSubmitted` | Project supplier assignments, static Docks, and unidirectional `DockLink`s; live A/B windows are read directly from `UVPDockController.dockOutputWindow`. |
+| Stage file maps | `UVPStateMachine`'s `StageFileWritten` | Replay `key -> payload` in same-transaction log order. |
+| Supplier SIDs, status, and compliance anchors | `UVPIdentityRegistry` and `UVPComplianceAnchor` events | Rebuild `/chain/suppliers*` and `/chain/identity-state` projections (no subject namespace). |
+| Did the user sign a given business action | EIP-712/EIP-1271 signature verification and on-chain authority checks | Validate payloads; never sign for the user. |
+| Store workflow and business rows | External application workflow storage | Not on chain and never stored inside `uvp-chain-services`. |
 
 ## Forkable Operating Model
 
@@ -58,16 +58,16 @@ When forking or self-deploying, these interface constraints must hold:
 | [Relayer](relayer.md) | uvp-client / application side | Gas payer and broadcasting **role**; creates no business signatures. |
 | [Notifications and Reconcile](notifications-reconcile.md) | Application side | Delivery intents and reconciliation are operational workflow. |
 | [Storage, Migration, and Runtime Profile](storage-runtime.md) | `src/storage/`, `src/config/`, `migrations/` | Postgres-only storage, migrations, testnet fail-closed profile. |
-| [API Routes](api-routes.md) | `src/api/routes/` | Which module owns chain-read, identity-binding, diagnostics, ops, and business-surface migration responses. |
+| [API Routes](api-routes.md) | `src/api/routes/` | Which module owns chain-read (orders, plans, Docks, suppliers and identity state), diagnostics, and ops routes. |
 
 ## Subsystem Map
 
 | Subsystem | Input | Output |
 | --- | --- | --- |
-| Indexer | Deployment registry, state-machine, Identity Registry logs. | Normalized projections and sync status over `OrderRegistered`, `SignalSubmitted`, `HookStatusChanged`, `HookReady`, `StageSupplierPatchApplied`, `StageDockSupplierSelected`, `DockBindingPoked`, `DockOutputSubmitted`, `StageFileWritten`, etc. |
-| Projection storage | Replayed events, projection snapshots. | Postgres store; erasable, rebuildable query state. |
-| Plan/Dock artifacts | uvp-core compiled-artifact recording CLI. | Row-immutable `plan_artifacts` / `dock_artifacts` read projections; missing or identity-mismatched artifacts fail closed. |
-| Chain read API | Projection snapshots, plan artifacts, dock binding window reader. | `/chain/*`, `/identity/bindings` generic chain reads and A/B window live enrichment. |
+| Indexer | Core and peripheral contract logs (`UVPStateMachine`, `UVPStagePatchModule`, `UVPIdentityRegistry`, `UVPDockController`, `UVPStageTagAnchor`, `UVPComplianceAnchor`). | Normalized projections and sync status over `OrderRegistered`, `SignalSubmitted`, `HookStatusChanged`, `HookReady`, `StageSupplierPatchApplied`, `StageFileWritten`, `SupplierRegistered`, `SupplierStatusChanged`, `DockRegistered`, `DockLinkBound`, `DockOutputSubmitted`, `StageTagSet`, `DisclosureCommitted`, etc. |
+| Projection storage | Replayed events, projection snapshots. | Postgres store; erasable, rebuildable normalized relational query state. |
+| Plan artifacts | Immutable recording via `POST /admin/ops/plan-artifacts`. | Row-immutable `plan_artifacts` read projections for capability vocabulary enrichment; missing or identity-mismatched artifacts fail closed. |
+| Chain read API | Normalized projections and plan artifacts. | `/chain/*` generic chain reads (orders, plans, Docks and DockLinks, suppliers, and consolidated identity state). |
 | Proof verifier | Metadata hash, evidence hash, Zhixu hash, object handle. | Proof mismatch report and evidence metadata. |
 | Diagnostics/ops | Readiness, sync status, admin actions. | Redacted diagnostics and ops routes. |
 | Config/security/shared | Env, runtime profile, audit/redaction rules. | Fail-closed runtime checks, redacted diagnostics, shared types. |

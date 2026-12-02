@@ -56,7 +56,7 @@ pnpm test
 - duplicate signal 是否被 first-writer-wins 处理；
 - timer 是否到了 due time；
 - negative condition 是否取消了 hook；
-- statemachine oracle fixture 是否需要同步更新。
+- `hook-core` replay oracle fixture 是否需要同步更新。
 
 ## Product API 返回空结果或 `detail_unavailable`
 

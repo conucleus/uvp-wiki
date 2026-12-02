@@ -7,41 +7,46 @@ status: verified
 
 # Product API 端点速查
 
-`@uvp-eth/chain-services` 在本仓承担链读与运维面：把链事件投影成通用链读路由（`/chain/*`）、身份绑定读面与运维门。Product 业务写路径（draft、invite、task action、evidence、submission 编排）与 Store Console 工作台端点由 used-car 应用仓 backend 拥有；其 HTTP 路径、表与签名 key 以应用仓 API 契约为准。
+`@uvp-eth/chain-services` 在本仓承担纯链上只读索引与运维面：把链事件投影成通用链读路由（`/chain/*`，含 `/chain/suppliers` 与 `/chain/identity-state`）与运维门，与 Store 及业务后端零耦合。Product 业务写路径（draft、invite、task action、evidence、submission 编排）与 Store Console 工作台端点由外部独立应用仓 backend 拥有；其 HTTP 路径、表与签名 key 以应用仓 API 契约为准。
 
-> 待确认：应用仓 Product / Store 端点名不在本仓核验范围；引用具体路径前以应用仓 `app-contract` 的路径契约为准。
+> 待确认：外部应用仓 Product / Store 端点名不在 `uvp-eth` 核验范围；引用具体路径前以应用仓契约为准。
 
 ## 本仓链读与运维端点
 
 ```text
 GET  /chain/orders
 GET  /chain/orders/:orderId
-GET  /chain/orders/:orderId/tasks
-GET  /chain/tasks
-GET  /chain/tasks/:taskId
-GET  /chain/sync-state
-GET  /chain/snapshot
+GET  /chain/orders/:planId/:orderId
+GET  /chain/plans
+GET  /chain/plans/:planId
 GET  /chain/plans/:planId/:planHash/admissions
 GET  /chain/plans/:planId/:planHash/triggers
-GET  /identity/bindings
+GET  /chain/docks
+GET  /chain/docks/:dkid
+GET  /chain/dock-links/:linkId
+GET  /chain/suppliers
+GET  /chain/suppliers/:sid
+GET  /chain/suppliers/:sid/track-record
+GET  /chain/identity-state
+GET  /chain/sync-state
+GET  /chain/snapshot
 GET  /healthz
 GET  /readyz
 GET  /admin/diagnostics
 GET  /admin/ops/status
 GET  /admin/ops/summary
 POST /admin/ops/projections/rebuild
-GET  /admin/ops/indexer/pending-steps
-POST /admin/ops/indexer/pending-steps/retry
+POST /admin/ops/plan-artifacts
 ```
 
 链读语义：
 
-- `/chain/orders` 与 `/chain/orders/:orderId` 都以 `{ orders }` 返回；订单 id 按 plan 作用域，单条读在无投影时返回 404，不退化成空。
-- `/chain/orders/:orderId/tasks`、`/chain/tasks`、`/chain/tasks/:taskId` 给任务投影；任务只由链事件生成。
-- `/chain/sync-state`、`/chain/snapshot` 给同步状态与快照。snapshot 含静态 Dock（`uvp.dock.v1`）与 DockBinding/per-output 投影（`uvp.dockBinding.v1`）：binding 身份、emitted 事实来自链上事件，A/B 窗口的当前 `satisfied` 与相对 `dueInSeconds` 是读时对 `UVPStagePatchModule.dockOutputWindow` view 的 live enrichment，不持久、不构成历史。
-- `/chain/plans/:planId/:planHash/admissions` 与 `/triggers` 读计划编译产物（`plan_artifacts`）；出生线由 `triggers[]` 枚举。
-- `/identity/bindings` 是身份绑定只读投影。
-- 运维面：`/healthz`、`/readyz`、`/admin/diagnostics`、`/admin/ops/*` 要求运维 admin 凭据。
+- `/chain/orders`、`/chain/orders/:orderId` 与 `/chain/orders/:planId/:orderId` 按复合 `(planId, orderId)` 作用域返回订单投影；单条读在无投影时返回 404，不退化成空。
+- `/chain/plans`、`/chain/plans/:planId` 返回计划投影；`/chain/plans/:planId/:planHash/admissions` 与 `/triggers` 读不可变记录的 `plan_artifacts`（出生线由 `triggers[]` 枚举）。订单级实时适格信号（`admissible-signals`）不在链服务路由中计算，而是由 `@uvp-eth/uvp-client/core` 的 `readOrderAdmissibleSignals` 通过 Multicall3 直接读取链上 `UVPStateMachine.signalAdmissionVerdict`。
+- `/chain/docks`、`/chain/docks/:dkid` 与 `/chain/dock-links/:linkId` 返回外围 `UVPDockController` 的静态 Dock 与单向 `DockLink` 投影；A/B 窗口的当前状态可结合链上 `UVPDockController.dockOutputWindow` 视图读取，不持久化窗口历史。
+- `/chain/suppliers`、`/chain/suppliers/:sid`、`/chain/suppliers/:sid/track-record` 与 `/chain/identity-state` 返回 `UVPIdentityRegistry` 供应商注册/状态与 `UVPComplianceAnchor` 锚定/撤销的只读链上投影（不含 subject 命名空间或 `IdentityBinding`）。
+- `/chain/sync-state`、`/chain/snapshot` 给同步状态与只读快照。
+- 运维面：`/healthz`、`/readyz`、`/admin/diagnostics`、`/admin/ops/*`（含 `POST /admin/ops/plan-artifacts` 记录计划产物以补全能力词表）要求运维 admin 凭据。
 
 ## Product 业务端点（应用仓 backend 拥有）
 
@@ -104,7 +109,7 @@ GET  /product/submissions/:submissionId
 
 stage supplier patch：`UVPStagePatchModule` 的 `StageSupplierPatch` typed data（域 `stageSupplierPatch` 1，以 `previousSupplierId` 区分 assign/handoff）→ `applyStageSupplierPatchFor`；signed 入口携带 `bindingProof` 与 `candidateProof`。
 
-阶段文件写入：随 `submitSignal` 的 `files: StageFile[]` 提交（`signalId == 0` 为纯文件写入），由 `UVPFileResourceModule.applyStageFiles` 同 key 覆盖。
+阶段文件写入：随 `submitSignal` 的 `files: StageFile[]` 提交（`signalId == 0` 为纯文件写入），由 `UVPStateMachine`（经 `UVPSignalSubmission` 链接库）直接落账并同 key 覆盖，发 `StageFileWritten`。
 
 产品侧的 typed data 准备与提交编排由应用仓 backend 维护，端点名以应用仓 API 契约为准。
 
@@ -172,7 +177,7 @@ POST /store/suppliers/:supplierId/notification-profile/prepare
 
 Dock 工作台（Store 链下 workflow）：
 
-Dock 试拼会话、validate 与 draft map 属 Store 链下材料；应用仓维护其端点与存储。链上事实以 `DockRegistered`、`StageDockSupplierSelected`、`DockBindingPoked`、`DockOutputSubmitted` 与两侧订单事件为准。
+Dock 试拼会话、validate 与 draft map 属 Store 链下材料；应用仓维护其端点与存储。链上事实以外围 `UVPDockController` 的 `DockRegistered`、`DockLinkBound`、`DockOutputSubmitted`、`DockOutputDeferred`、`DockLinkReconciled` 与两侧订单事件为准。
 
 Listing 与页面装饰：
 
@@ -205,7 +210,7 @@ POST /store/join-applications/:applicationId/reject
 POST /store/join-applications/:applicationId/revoke
 ```
 
-Draft、Dock 试拼会话、listing、装饰、供应商名称、能力标签、匹配资料与审核记录属于 Store 的链下事实。Identity Registry 投影只提供 `subjectId` 与钱包的公开对应关系。
+Draft、Dock 试拼会话、listing、装饰、供应商名称、能力标签、匹配资料与审核记录属于 Store 的链下事实。`UVPIdentityRegistry` 投影只提供供应商 UUID SID、永久绑定钱包账户与 `pending/active/suspended/revoked` 状态的公开链上记录。
 
 ## Readiness
 

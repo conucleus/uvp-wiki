@@ -10,20 +10,21 @@ status: verified
 
 > 前置阅读：[Dock 与 Binding](../state-machine/docking.md)
 
-跨秩序协作的唯一形态是 Dock：B 侧发布独立 `kind: Dock` 文档声明 A→B 发射条件；B 订单在挂接 stage 一次性选定 dock supplier，写入 `dock_link`（A 单号）建立 binding，poke 求 A/B 窗口并把满足的 B 输出信号发射到 B 订单。A 侧保持自己的订单、授权与生命周期。
+跨秩序协作通过双轨共享的外围控制器规格 `kind: Dock` 实现：独立 `kind: Dock` 文档声明 A→B 发射条件，协议内核不含 `supplierType: dock` 或内核态 `dock_link`，目标 Zhixu 对 Dock 零感知；链上由独立外围控制器 `UVPDockController` 自注册为普通供应商，在 B 订单目标阶段被指派并经 `bindLink` 授权建立单向 `DockLink` 后，由 `reconcile` 在 A/B 窗口交集时以常规 assigned supplier account 经 `UVPStateMachine.submitSignal` 提交 B 侧输出信号。A 侧保持自己的订单、授权与生命周期。
 
 ## 核心模型
 
 ```text
-B 侧发布 Dock 文档：
+独立外围 Dock 文档：
   spec.from = A 秩序的内容派生 uid + source
-  spec.to   = B 秩序的内容派生 uid + stage（该 stage 声明 supplierType: dock）
+  spec.to   = B 秩序的内容派生 uid + stage（非出生阶段，对 Dock 零感知）
   spec.signalMap：B 输出信号名 -> A 侧 validWhen 表达式
 
 B 订单运行期：
-  1. 挂接 stage 一次性选定 dock 执行者（stage patch；选中后固定）
-  2. 文件映射写入 dock_link = A 单号 -> binding
-  3. poke：A 窗口（A 订单事实）与 B 窗口（发射适格）交集时，把 B 输出信号写入 B 订单
+  1. 目标阶段指派给 UVPDockController（普通静态默认、候选或 dynamic 指派）
+  2. 具备 selector 绑定的 toConsentStageId 有效账户调用 bindLink / bindLinkPair -> 单向 DockLink
+  3. reconcile / reconcileOutput：A 窗口（A 订单事实）与 B 窗口（UVPStateMachine.signalAdmissionVerdict）满足时，
+     UVPDockController 以 submitter = address(controller) 调用 UVPStateMachine.submitSignal 写入 B 订单
   4. B 阶段 hooks 消费这些信号，继续推进本地流程
 
 A 订单：事实照常产生，订单号与生命周期保持原身份
@@ -33,19 +34,17 @@ A 订单：事实照常产生，订单号与生命周期保持原身份
 
 ## YAML 形态
 
-B 侧目标 stage 声明 dock 执行者与绑定面：
+B 侧目标阶段按普通阶段（静态默认、候选或省略 `executor` 块的 dynamic 阶段）声明，不写 `supplierType: dock`：
 
 ```yaml
 - name: packing
   source: seller
-  executor:
-    supplierType: dock
   receiveSignals:
     START: "seller::packing.start"
   sendSignals: [{name: start}, {name: cmp}]
 ```
 
-B 侧发布独立 Dock 文档（`uvp.dock.v1`）：
+独立外围 Dock 文档（`uvp.dock.v1`）：
 
 ```yaml
 apiVersion: uvp/v0
@@ -66,46 +65,46 @@ spec:
 | 字段 | 约束 |
 | --- | --- |
 | `spec.from.zhixu` / `.source` | 已发布定义的内容派生 uid；source 由该定义的某个 stage 声明。 |
-| `spec.to.zhixu` / `.stage` | 已发布定义的内容派生 uid；stage 以 `supplierType: dock` 承接，输出信号由 `sendSignals` 声明。 |
+| `spec.to.zhixu` / `.stage` | 已发布定义的内容派生 uid；不得为目标秩序的出生阶段，输出信号由 `sendSignals` 声明。 |
 | `spec.signalMap` | key 是 B 侧输出信号名（∈ `to.stage.sendSignals`）；value 是 A 侧 Filter 表达式，header source = `from.source`，atoms 落在 `from.source` 的阶段已声明信号上。 |
 
 ## 为什么这样设计
 
-- **B 侧声明静态订阅**：契约在编译期固定（`uvp.dock.v1`），运行期只做身份与窗口求值，Dock 文档内容变即新 `dkid`。
-- **A/B 对等、独立治理**：两侧各自有 plan、授权、订单与证明；B 侧自主决定接收哪些 A 事实、发哪些输出信号。
-- **dock supplier 一次性选择**：责任在订单内固定，换选有具名拒绝；selector 必须是 selector stage 的 assigned supplier account，选中 SID 必须 active。
-- **binding 以 A 单号表达**：同一 A 单回到同一 binding，能力可回放；binding 身份是 7 word 的 `bindingId`。
+- **内核零耦合**：`UVPStateMachine` 核心保持单一订单语义，不感知 Dock；`UVPDockController` 部署在核心 `freezeModules()` 之外。
+- **A/B 对等、独立治理**：两侧各自有 plan、授权、订单与证明；B 侧目标阶段经 `bindLink` 显式授权绑定单向 `DockLink`。
+- **常规门禁无旁路**：控制器自注册为普通供应商（`controllerSupplierId`），发射时必须走常规 `UVPStateMachine.submitSignal` 与目标 `validWhen` 适格门。
+- **确定性绑定身份**：`linkId = keccak256(abi.encode("uvp.dock.link.v1", dkid, fromPlanId, fromOrderId, toPlanId, toOrderId, toStageId))`，每目标阶段槽位至多一条。
 
 ## 运行时路径
 
 ```text
 A 订单事实提交
-  -> pokeDockBinding（permissionless：读 dock_link、校验内容哈希、求 A 窗口）
-  -> B 侧 sendSignals.validWhen 适格复核
-  -> 满足的 output 写入 B 订单（逐 output first-win，provenance 携带 bindingId）
+  -> UVPDockController.reconcile / reconcileOutput（permissionless：求 A 窗口）
+  -> 校验目标阶段已物化且 UVPStateMachine.signalAdmissionVerdict == Ready
+  -> 满足的 output 经 UVPStateMachine.submitSignal 写入 B 订单（逐 output first-win）
   -> B 阶段 hooks 求值 / 后续阶段推进
-  -> 事件进入 chain read 投影（uvp.dockBinding.v1）
+  -> 事件进入 uvp-chain-services 的 /chain/docks 与 /chain/dock-links/:linkId 投影
 ```
 
 ## 证明与读面
 
 | 问题 | 证明来源 |
 | --- | --- |
-| Dock 声明是否已注册 | `DockRegistered` 与 `getDock(dkid)`。 |
-| 谁承接 B 阶段 | `StageDockSupplierSelected`、`stageSupplierAssignment` 与 `getStageDockBinding`。 |
-| binding 身份是什么 | 7 word 的 `bindingId` 与 `dock_link` 文件记录。 |
-| A/B 窗口当前状态 | `dockOutputWindow` / `getStageDockBinding` 与 `uvp.dockBinding.v1` 读面（相对 `dueInSeconds`，无持久窗口历史）。 |
+| Dock 模板是否已注册 | `UVPDockController.DockRegistered` 与 `getDock(dkid)`。 |
+| 谁承接 B 阶段 | `UVPStateMachine.effectiveStageAccount`（指向 `UVPDockController`）。 |
+| `DockLink` 身份是什么 | `DockLinkBound`、`getLink(linkId)` 与 `getStageLink(toPlanId, toOrderId, toStageId)`。 |
+| A/B 窗口当前状态 | `UVPDockController.dockOutputWindow(linkId, outputIndex)` live 视图（无持久窗口历史）。 |
 | B 输出是否发射 | `DockOutputSubmitted` 与 B 订单上的 `SignalSubmitted`。 |
-| 如何回放 | 选择记录 + `dock_link` + `DockBindingPoked` / `DockOutputSubmitted` 事件重建。 |
+| 如何回放 | `DockRegistered` + `DockLinkBound` + `DockOutputSubmitted` 与两侧订单事件重建。 |
 
 ## Store 工作流
 
 ```text
-选择 B 订单与挂接 stage
-  -> 发布或选择 Dock 声明（得到 dkid）
-  -> 一次性选定 dock 执行者
-  -> 写入 dock_link（A 单号）
-  -> poke 并监控窗口 / pending / emitted 读面
+选择 B 订单与目标阶段
+  -> 注册或选择 Dock 模板（得到 dkid）
+  -> 将目标阶段指派为 UVPDockController
+  -> 由具备 selector 绑定的 toConsentStageId 有效账户签署并执行 bindLink / bindLinkPair
+  -> 调用 reconcile 并监控窗口 / deferred / emitted 读面
   -> operator 审批属于链下 workflow；正式事实看链事件
 ```
 

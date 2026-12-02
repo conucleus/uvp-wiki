@@ -25,7 +25,7 @@ The evidence and proof subsystems handle handles, hashes, metadata, and proof vi
 
 ## A File Resource Is an Application Resource Declaration
 
-A File Resource is an application-interpretable resource declaration: `fileType` (an open string) and the remaining opaque payload are defined by the application and may carry an object namespace, URI policy, and metadata/content hashes; at runtime the chain stores only `StageFile{key, payload}` plus `StageFileWritten`, while the body stays in S3, R2, private object storage, or a local rehearsal adapter. For the full model, see [File Resources](../core/file-resources.md).
+A File Resource is an application-interpretable resource declaration: static `fileResources` and `executor.selectableResource` entries are arbitrary opaque non-empty valid JSON (no `fileType` field required; preserved verbatim by core) that the application may use to carry an object namespace, URI policy, and metadata/content hashes; at runtime `UVPStateMachine` directly stores `StageFile{key, payload}` and emits `StageFileWritten`, while the body stays in S3, R2, private object storage, or a local rehearsal adapter. For the full model, see [File Resources](../core/file-resources.md).
 
 ## What the Proof Verifier Does
 
@@ -37,7 +37,7 @@ A File Resource is an application-interpretable resource declaration: `fileType`
 Proof verifier boundaries:
 
 - Whether goods were actually delivered is judged by business participants, evidence, and their own review processes.
-- The Identity Registry's subject namespace expresses only the binding between an offline subject and an on-chain account, while its supplier namespace expresses only SID/account/active status; neither certifies supplier capability or reputation, which remain Store off-chain business data.
+- `UVPIdentityRegistry` expresses only supplier SIDs, permanent bound accounts, and `pending/active/suspended/revoked` status, while blinded disclosure commitments and attestation revocations live on peripheral `UVPComplianceAnchor`; neither certifies supplier capability or reputation, which remain off-chain Store business data.
 - Opaque payload accessibility cannot generate `SignalSubmitted`.
 - Hash alignment is a proof condition; hook readiness comes from state-machine events.
 

@@ -56,9 +56,9 @@ The engineering implementation then breaks this relationship into compiled artif
 
 ## Where Supplier and Executor Sit
 
-Supplier is how the Store organizes real-world fulfillment subjects: nuclei can describe requirements in their order design, while Store maintains profiles, capability tags, contacts, matching, and proof materials; `UVPIdentityRegistry` registers the subject and supplier namespaces. Actual submission authority is carried by the source stage's assigned supplier account; capability tags are not a protocol precondition.
+Supplier is how fulfillment subjects are coordinated across chain and off-chain layers: nuclei describe requirements in their order design while a Store maintains profiles, capability tags, contacts, matching, and proof materials; `UVPIdentityRegistry` holds only the permanent 1:1 supplier UUID SID-to-account binding and `pending/active/suspended/revoked` status machine. Actual submission authority is carried by the source stage's assigned supplier account; capability tags are not a protocol precondition.
 
-Executor is the runtime execution binding of an order: a static Zhixu may declare a default executor; stages with stage supplier patch capability may assign or hand off a supplier at runtime; dock-stage executors are selected once through `selectStageDockSupplier`. The contract ultimately decides whether a signal is accepted using the assigned supplier account and EIP-712 signatures.
+Executor is the runtime execution binding of an order: a static Zhixu may declare a default executor; stages with stage supplier patch capability may assign or hand off a supplier at runtime; peripheral cross-order coordination is handled by `UVPDockController` acting as an ordinary registered supplier assigned to the target stage. The contract ultimately decides whether a signal is accepted using the assigned supplier account and EIP-712 signatures.
 
 ## Zhixu, Nuclei, and Suppliers Reappear in the Store
 
@@ -95,9 +95,9 @@ The same objects carry different emphasis in different sections:
 - Relayers may sponsor or forward transactions, but must not generate business signatures for participants.
 - Supplier identity (material review) and on-chain execution authority are layered separately: submission authority is carried only by the source stage's assigned supplier account, and there is no submitter authorization table.
 - Stage supplier patches and stage file writes affect only a single Order; Plans stay static versions.
-- Cross-order collaboration is carried by a static `kind: Dock` declaration on the B side (`from`/`to`/`signalMap`): the attaching stage declares a dock executor with `supplierType: dock` and selects it once; the binding is determined by that stage's `dock_link` file entry, and `pokeDockBinding` emits B-side signals output by output inside the A/B window.
+- Cross-order collaboration is carried by the dual-track peripheral controller spec `kind: Dock` (`from`/`to`/`signalMap`): the protocol core contains neither `supplierType: dock` nor kernel `dock_link`; peripheral `UVPDockController` self-registers as a supplier, binds concrete A/B orders via `bindLink`, and emits B-side signals through `UVPStateMachine.submitSignal` as an ordinary assigned supplier account when the A/B window is satisfied.
 - A receive Hook with `emitReady=true` opens an actionable task when Ready; on-chain orders are created through the single birth entry `submitSignal(orderId=0)` and resolved as `(planId, orderId)`.
-- Stage file mappings (`fileResources` declarations plus `UVPFileResourceModule`'s `StageFile{key,payload}`) carry file references; plaintext business documents stay off chain.
+- Stage file mappings (`fileResources` declarations plus `StageFile{key,payload}` stored directly on `UVPStateMachine`) carry file references; plaintext business documents stay off chain.
 - Store metadata organizes objects and catalogs; plan/supplier identity comes from registry events.
 - Store admins own platform workflow; nuclei own governance inside their Zhixu; Identity Registry operators own identity verification and binding.
 - UVP Client is the executor integration surface, working around the state machine and Product API.

@@ -15,8 +15,8 @@ Store 相关 API 是凝结核、Store operator、reviewer 与 governance admin �
 | --- | --- |
 | Store 工作台与 Supplier directory | 产品侧应用（Store BFF 与工作流存储） |
 | Dock 声明编辑与试配记录 | 产品侧应用；编译校验与产物身份以 uvp-core `analyzeDock` / `uvp.dock.v1` 为准 |
-| Governance review 与 identity binding register/revoke request | 产品侧应用组织材料并发起请求；登记结果由 `UVPIdentityRegistry` 事件表达 |
-| 链投影与链读 | chain-services：`src/indexer/`、`src/projection/`、`src/api/routes/chain-read.ts`、`src/api/routes/identity-bindings.ts` |
+| Governance review 与供应商状态 / 合规锚定操作 | 产品侧应用组织材料并发起请求；供应商 SID 与状态由 `UVPIdentityRegistry` 事件表达，披露承诺由外围 `UVPComplianceAnchor` 事件表达 |
+| 链投影与链读 | chain-services：`src/indexer/`、`src/projection/`、`src/api/routes/chain-read.ts`、`src/api/routes/chain-plans-docks.ts`、`src/api/routes/chain-suppliers.ts`（`/chain/suppliers*`、`/chain/identity-state`） |
 
 ## Store Console
 
@@ -61,5 +61,5 @@ Store review material
 - Store review 是平台 workflow，trust publication 看 registry event。
 - Store tag/search ranking 是目录和运营语义，公平性判断看凝结核材料和 Store or external institution 材料审核。
 - Contact/notification 成功是联系状态，履约完成看 signal/proof。
-- Dock 声明与试配记录是链下材料；正式关系看 `registerDock`、`StageDockSupplierSelected`、`dock_link` 文件项与 `DockOutputSubmitted`。
+- Dock 声明与试配记录是链下材料；正式关系看外围 `UVPDockController` 的 `DockRegistered`、`DockLinkBound` 与 `DockOutputSubmitted`。
 - Store audit trail 是平台留痕；链上 proof 单独展示。

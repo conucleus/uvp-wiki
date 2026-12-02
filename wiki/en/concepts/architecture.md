@@ -70,23 +70,22 @@ Postgres, object storage, and APIs in this diagram are product runtime layers. T
 | Layer | Code entry | Responsible for | Not responsible for |
 | --- | --- | --- | --- |
 | Semantics and compilation | `uvp-protocol/packages/hook-core/`, `uvp-protocol/packages/compiler/` | Parsing Zhixu, evaluating Hook semantics, generating deterministic artifacts and hashes. | Registering orders, storing business evidence plaintext, signing for participants. |
-| On-chain facts | `uvp-protocol/contracts/uvp-contracts/` | Fact records for Plans, Orders, Signals, Hooks, identity bindings, and deployment cutovers. | Product display, Store workflows, private file storage. |
-| Service layer (rebuildable) | `uvp-chain-services/service/`, `uvp-protocol/packages/chain-read-contract/` | Chain indexer, projections, generic read API, optional relay, proof verifier, and the DTO contracts shared by products. | Becoming the source of truth for plan/order/signal/trust, or producing business signatures. |
-| Product surfaces | `uvp-order-app/app/`, `zhixu-store/registry/` | Translating on-chain facts into orders, tasks, and proof; the registry only records self-descriptions and identity claims. | Rewriting contract facts, bypassing assigned-supplier submission authority. |
-| Public client | `uvp-client/package/` | core/browser/headless SDK and executor CLI: transport, Product V3 client, EIP-1193 signing, watcher, signal build/submit. | Custodying default private keys, taking over signature responsibility from businesses. |
+| On-chain facts | `uvp-protocol/contracts/uvp-contracts/`, `uvp-dock/`, `uvp-periphery/` | Fact records for Plans, Orders, Signals, Hooks, supplier registration, and peripheral Dock/tag/compliance anchors. | Product display, Store workflows, private file storage. |
+| Service layer (rebuildable) | `uvp-chain-services/service/`, `uvp-protocol/packages/chain-read-contract/` | Pure-TS, zero-Rust on-chain read-only indexer, normalized Postgres projections, `/chain/*` generic read API (including `/chain/suppliers`, `/chain/identity-state`), and ops endpoints. | Becoming the source of truth for plan/order/signal/trust, coupling to Store/business backends, or producing business signatures. |
+| External product surfaces and Store | External application repos, standalone sibling `../zhixu-store` | Translating on-chain facts into orders, tasks, proof, and Store catalogs; `zhixu-store` lives outside `uvp-eth`. | Rewriting contract facts, bypassing assigned-supplier submission authority. |
+| Public client | `uvp-client/package/` | Browser-safe pure-chain SDK: `/core` (including Multicall3 `readOrderAdmissibleSignals`) and `/chain-read`. | Node-only entrypoints, custodying default private keys, taking over signature responsibility from businesses. |
 | Deployment and evidence | `uvp-deploy/` | Release `deploy/`: address manifests, release records, compatibility matrix, staging gates. QA `qa/`: Anvil/Base Sepolia rehearsal, chaos. | Redefining protocol semantics or hiding failure evidence. |
 
 ## Component Bus
 
 | Layer | Code entry | Facts or interfaces |
 | --- | --- | --- |
-| DSL/Semantics | `uvp-core/`, `uvp-protocol/packages/hook-core/`, `uvp-protocol/packages/compiler/` | Hook expressions, HookPlan, OnchainHookPlan, planId/planHash. |
-| On-chain execution | `uvp-protocol/contracts/uvp-contracts/` | ABI, events, EIP-712 domain, `UVPStateMachine`, modules, `UVPIdentityRegistry`. |
-| Replay/reference | `uvp-protocol/packages/statemachine/` | Reference reducer, event replay, runtime semantic tests. |
-| Bindings | `uvp-protocol/packages/protocol-bindings/` | Browser-safe ABI, typed-data builders, hash helpers, calldata builders. |
-| Service layer | `uvp-chain-services/service/`, `uvp-protocol/packages/chain-read-contract/` | Forkable chain indexer, projections, generic read API, optional relay, proof verifier; Product order/task/proof DTOs. |
-| Product surfaces | `uvp-order-app/app/`, `zhixu-store/registry/` | Participant order/task UI, proof display; registry data layer. |
-| Public client | `uvp-client/package/` | core/browser/headless SDK + executor CLI. |
+| DSL/Semantics | `uvp-core/` (Git submodule), `uvp-protocol/packages/hook-core/`, `uvp-protocol/packages/compiler/` | Hook expressions, HookPlan, OnchainHookPlan, planId/planHash, and chain-event replay oracle (`replayChainEvents` / `compareChainEvents`). |
+| On-chain execution | `uvp-protocol/contracts/uvp-contracts/`, `uvp-dock/`, `uvp-periphery/` | ABI, events, EIP-712 domains, 5 frozen core contracts, and 3 standalone peripheral contracts. |
+| Bindings | `uvp-protocol/packages/protocol-bindings/` | Browser-safe ABI, EIP-712 typed-data builders, Merkle proofs, canonical JSON / evidence hashing, calldata builders. |
+| Service layer | `uvp-chain-services/service/`, `uvp-protocol/packages/chain-read-contract/`, `packages/service-runtime/` | Pure-TS read-only chain indexer, rebuildable Postgres projections, `/chain/*` generic reads, and ops endpoints. |
+| External apps and Store | Standalone sibling `../zhixu-store` and external application repos | Zhixu Store registry layer, participant order/task UI, proof display, and vertical funding adapters. |
+| Public client | `uvp-client/package/` | Browser-safe SDK (`/core`, `/chain-read`). |
 | Deploy/evidence | `uvp-deploy/` | Deployment domain by lane: release `deploy/` (manifests/records/matrix), QA `qa/` (Anvil harness, chaos), ops `ops/` (console, runbooks). |
 
 ## Subpages
@@ -96,7 +95,7 @@ Postgres, object storage, and APIs in this diagram are product runtime layers. T
 | [Data Flow and Source of Truth](data-flow-and-truth.md) | Which states must come from chain, and which are only rebuildable projections or operational aids. |
 | [Plan and Order Lifecycle](lifecycle.md) | The full lifecycle from Zhixu compilation and Plan publication to order birth and projection. |
 | [Compiler and Hook Core](compiler-and-hooks.md) | DSL parsing, Hook semantics, deterministic compiled artifacts, and the compile-time semantics that must hold. |
-| [Contracts and Registries](contracts-and-registries.md) | The boundaries of StateMachine, Identity Registry, and Deployment Registry. |
+| [Contracts and Registries](contracts-and-registries.md) | The boundaries of the 5 frozen core contracts (StateMachine, linked libraries, module slots) and 3 standalone peripheral contracts. |
 | [Product BFF](product-bff.md) | Order drafts, invites, participant confirmation, authorization building, and registration submission workflows. |
 | [App Adapters and Deploy](periphery-and-deploy.md) | How application-repo adapters, demos, and deployment records operate around the core protocol. |
 

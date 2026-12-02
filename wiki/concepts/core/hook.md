@@ -9,7 +9,7 @@ status: verified
 # Hook
 
 > 前置阅读：[核心概念](../README.md)
-Hook 是状态机判断“某个阶段条件是否成立”的最小规则。它不是 HTTP webhook，也不是外部系统回调；它是 Order 事实集上的状态机条件。Zhixu stage 的 `receiveSignals` 每一项都会编译成一个 `kind=receive` hook；`sendSignals` 条目中标记 `trigger: true` 的出生信号还会合成一条 order-trigger hook（同一 `kind=receive`，`orderTriggerKind: trigger`）。dock 阶段不产生额外伪 hook——它的 receive hook 带 dock executor 标记，跨秩序发射条件由独立 `kind: Dock` 文档声明。
+Hook 是状态机判断“某个阶段条件是否成立”的最小规则。它不是 HTTP webhook，也不是外部系统回调；它是 Order 事实集上的状态机条件。Zhixu stage 的 `receiveSignals` 每一项都会编译成一个 `kind=receive` hook；`sendSignals` 条目中标记 `trigger: true` 的出生信号还会合成一条 order-trigger hook（同一 `kind=receive`，`orderTriggerKind: trigger`）。跨秩序发射条件不在目标 Zhixu 内产生额外伪 hook，而是由独立外围 `kind: Dock` 文档声明，并由独立外围控制器 `UVPDockController` 在运行期以常规 assigned supplier account 提交 B 侧信号。
 
 Hook 本身只是条件。带 `emitReady=true` 的 hook Ready 时，链上才会发出 `HookReady`；`orderTriggerKind` 说明该 Ready 是否落在出生入口。Product/Store 应只把已确认的 `HookReady` 投影成正式可执行任务。
 
@@ -19,7 +19,7 @@ Hook 本身只是条件。带 `emitReady=true` 的 hook Ready 时，链上才会
 
 ## 产生什么结果
 
-hook 求值产生 `HookStatusChanged` 状态流转；`emitReady=true` 的 hook 第一次 Ready 时发出 `HookReady`，成为 Product task、Store intent 和 adapter job 的投影依据。`orderTriggerKind` 闭集为 `none`、`trigger`：普通 receive hook 为 `none`，出生 hook 为 `trigger`；dock 阶段以 `dockExecutor` 标记区分，不新增 kind。编译产物 `triggers[]` 逐一枚举全部 `trigger` 的 order-trigger hook。
+hook 求值产生 `HookStatusChanged` 状态流转；`emitReady=true` 的 hook 第一次 Ready 时发出 `HookReady`，成为 Product task、Store intent 和 adapter job 的投影依据。`orderTriggerKind` 闭集为 `none`、`trigger`：普通 receive hook 为 `none`，出生 hook 为 `trigger`；动态执行者阶段由 `HOOK_FLAG_DYNAMIC_EXECUTOR`（flag 32）区分，不新增 kind。编译产物 `triggers[]` 逐一枚举全部 `trigger` 的 order-trigger hook。
 
 ## 权威来自哪里
 
@@ -27,7 +27,7 @@ hook 条件的权威形态是链上 `UVPStateMachine.StoredHook`（由 Plan 注�
 
 ## Hook 表达式
 
-普通 Hook 表达式使用 `source::condition` 形式。解析器要求表达式有 source 和 condition；Hook 条件只在本订单事实集上求值。跨秩序事实不会让 Hook 变成“跨单订阅”：B 侧以静态 Dock 声明发射条件，运行期 binding/poke 把满足条件的 B 输出写成本订单事实，hook 再消费这条订单内事实：
+普通 Hook 表达式使用 `source::condition` 形式。解析器要求表达式有 source 和 condition；Hook 条件只在本订单事实集上求值。跨秩序事实不会让 Hook 变成“跨单订阅”：由独立外围 `kind: Dock` 声明发射条件，运行期 `UVPDockController.reconcile` 在窗口满足时以常规 assigned supplier account 把满足条件的 B 输出写成本订单事实，hook 再消费这条订单内事实：
 
 ```text
 source::condition
@@ -59,7 +59,7 @@ Hook 表达式里的 `~A` 是存在逻辑里的缺席判断。它表示“当前
 
 ## HookPlan 里保存什么
 
-编译器为每个 `receiveSignals` 生成一个 `kind=receive` hook；`sendSignals` 条目中 `trigger: true` 的出生信号合成一条 order-trigger hook（单条 `SIGNAL` 指令、`emitReady=true`、`orderTriggerKind: trigger`）；`validWhen` 声明编译为独立的 admission 条目（flag 8）。dock 阶段的 receive hook 带 `HOOK_FLAG_DOCK_EXECUTOR`（flag 16）标记，执行者由运行期选择，不生成出生 hook。
+编译器为每个 `receiveSignals` 生成一个 `kind=receive` hook；`sendSignals` 条目中 `trigger: true` 的出生信号合成一条 order-trigger hook（单条 `SIGNAL` 指令、`emitReady=true`、`orderTriggerKind: trigger`，flag 1）；`validWhen` 声明编译为独立的 admission 条目（flag 8）；无 `executor` 块的 dynamic 阶段的 receive hook 带 `HOOK_FLAG_DYNAMIC_EXECUTOR`（flag 32）。协议内核不定义 dock 专用 hook flag。
 
 可读 hook 通常包含：
 
@@ -70,8 +70,8 @@ Hook 表达式里的 `~A` 是存在逻辑里的缺席判断。它表示“当前
 | `stageIdentifier` | 这个 hook 属于哪个 stage。 |
 | `hookName` | hook 名称，来自 `receiveSignals` 的 key；出生 hook 的 hookName 是该信号名。 |
 | `orderTriggerKind` | `none` 或 `trigger`；标明 Ready 是否落在出生入口。 |
-| `emitReady` | 是否在 Ready 时发出 `HookReady`。 |
-| `dockExecutor` | 是否属于 dock 阶段（对应 flag 16）。 |
+| `emitReady` | 是否在 Ready 时发出 `HookReady`（对应 flag 4）。 |
+| `dynamicExecutor` | 是否属于无静态 `executor` 的动态执行者阶段（对应 flag 32）。 |
 | `rawExpression` | 原始表达式。 |
 | `normalizedExpression` | 编译器规范化后的表达式。 |
 | `ast` | hook 条件 AST。 |

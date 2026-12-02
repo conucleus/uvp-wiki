@@ -27,12 +27,12 @@ Store metadata is a read model: supplier capabilities, tags, reputation, search 
 
 ## Identity Boundary
 
-There is exactly one source of on-chain execution identity: `UVPIdentityRegistry`. It binds a SID permanently to one account and constrains usability through `pending/active/suspended/revoked` status; `UVPStateMachine` resolves the submitter of a stage fact only as `accountOf(effectiveSupplierId) + active`. No other registry participates in execution authorization:
+There is exactly one source of on-chain execution identity: `UVPIdentityRegistry`. It records supplier capability/account bindings only — permanently binding a UUID SID 1:1 to one account (direct or EIP-712/EIP-1271 relayed self-registration) and constraining usability through registrar-gated `pending/active/suspended/revoked` status transitions; `UVPStateMachine` resolves the submitter of a stage fact only as `accountOf(effectiveSupplierId) + active`.
 
-- The subject namespace of `UVPIdentityRegistry` only records revocable offline-subject-to-wallet bindings (`IdentityBindingRegistered` / `IdentityBindingRevoked`) so observers can resolve "who stands behind this account"; it does not certify Plans, does not record capability or reputation, and does not participate in the StateMachine's submission-authority checks. The supplier namespace of the same registry (SID minting, permanent account binding, `pending/active/suspended/revoked`) is the execution-identity source, and the StateMachine reads only that namespace.
-- `zhixu-registry` (`zhixu-store/registry`) is an off-chain data registration layer (`ZhixuRecord`); it mints no SID and grants no on-chain execution authority.
+- `UVPIdentityRegistry` contains no subject namespace or `IdentityBinding`; offline disclosure commitments and attestation revocations live on the standalone peripheral contract `UVPComplianceAnchor` (including gasless EIP-712/EIP-1271 `commitDisclosureFor`), which never participates in `UVPStateMachine` submission-authority checks.
+- `zhixu-registry` (in the standalone sibling repository `../zhixu-store`) is an off-chain data registration layer (`ZhixuRecord`); it mints no SID and grants no on-chain execution authority.
 
-Treating an identity binding as submission authority is therefore a boundary violation, not an implementation detail: a new execution/authorization path that reads an identity-binding registry is rejected in review. See [Contracts and Registries](contracts-and-registries.md) and [Store or external institution](trust/domains.md).
+Neither off-chain profiles nor peripheral compliance anchors can grant state-machine submission authority: any new execution/authorization path bypassing `UVPIdentityRegistry`'s active SID check is rejected in review. See [Contracts and Registries](contracts-and-registries.md) and [Trust Domains](trust/domains.md).
 
 ## Authorization and Signatures
 
@@ -42,7 +42,7 @@ Treating an identity binding as submission authority is therefore a boundary vio
 
 ## Plan Lifecycle
 
-A Plan is committed via `commitPlan()` binding the publisher signature (the six PlanCommit fields: publisher / hooksHash / capabilitiesRoot / supplierBindingsRoot / fileWritersHash / deadline), then finalized via `finalizePlan()`; only finalized Plans can create Orders. Plan identity derives from publisher plus committed content (`planId = hash(publisher, runtimePlanHash)`, runtime hash domain `uvp.plan.runtime.v8`). Modules frozen at deployment cannot be swapped by the owner; upgrades require deploying a new StateMachine and an explicit Deployment Registry cutover. See [Contracts and Registries](contracts-and-registries.md), [Canonical Hash](artifacts/canonical-hashes.md), and [Plan and Order Lifecycle](lifecycle.md).
+A Plan is committed via `commitPlan()` binding the publisher signature (the five PlanCommit fields: `publisher` / `hooksHash` / `capabilitiesRoot` / `supplierBindingsRoot` / `deadline`; signal capability, stage selector binding, and `fileWriteTargets`-derived file-writer binding leaves are all folded into `capabilitiesRoot`), then finalized via `finalizePlan()`; only finalized Plans can create Orders. Plan identity derives from publisher plus committed content (`planId = hash(publisher, runtimePlanHash)`, runtime hash domain `uvp.plan.runtime.v8`, three-tuple preimage `(hooksHash, capabilitiesRoot, supplierBindingsRoot)`). The 2 external module slots frozen at deployment (`stagePatchModule`, `identityRegistry`) cannot be swapped by the owner; upgrades require deploying a new StateMachine and cutting over explicitly via a new deployment manifest. See [Contracts and Registries](contracts-and-registries.md), [Canonical Hash](artifacts/canonical-hashes.md), and [Plan and Order Lifecycle](lifecycle.md).
 
 ## Order and Evidence Boundary
 

@@ -43,11 +43,11 @@ task -> evidence/input -> prepare typed data -> business signature -> submit -> 
 
 ## Product API 映射
 
-产品侧 prepare/submit 端点由 used-car 应用仓 backend 维护（路径单源在应用仓 `app-contract`），本仓不核验端点名；协议侧提交面固定为：
+产品侧 prepare/submit 端点由外部独立应用仓 backend 维护，`uvp-eth` 不核验应用仓端点名；协议侧提交面固定为：
 
 - 普通 signal：`submitSignal`（submitter 必须是 assigned supplier account；空 signature 时 `msg.sender == submitter`，非空 signature 时 `msg.sender` 仅作 relayer）。
-- stage supplier patch：`UVPStagePatchModule` 的 `StageSupplierPatch` typed data → `applyStageSupplierPatchFor`（域 `stageSupplierPatch` 1，以 `previousSupplierId` 区分 assign/handoff）。
-- 阶段文件写入：随 `submitSignal` 的 `files: StageFile[]` 提交（`signalId == 0` 为纯文件写入），由 `UVPFileResourceModule.applyStageFiles` 同 key 覆盖。
+- stage supplier patch：`UVPStagePatchModule` 的 `StageSupplierPatch` typed data → `applyStageSupplierPatchFor`（域 `UVPStagePatchModule` `1`，以 `previousSupplierId` 区分 assign/handoff）。
+- 阶段文件写入：随 `submitSignal` 的 `files: StageFile[]` 与 `fileWriterProof` 提交（`signalId == 0` 为纯文件写入），由 `UVPStateMachine`（经 `UVPSignalSubmission` 链接库）直接落账、同 key 覆盖。
 
 ## 安全规则
 
@@ -61,7 +61,7 @@ task -> evidence/input -> prepare typed data -> business signature -> submit -> 
 
 ## 对 UVP Client 和 MCP 的意义
 
-uvp-client/browser 的 Product V3 客户端、headless 工具和未来 MCP tools 应消费 signal container，让 AI 或企业系统不用直接理解 HookReady、ABI 和 event topic。工具可以列任务、取 container、准备证据、签名、提交、读 proof；订单授权仍来自 state machine。
+基于 `@uvp-eth/uvp-client`（`/core` 与 `/chain-read`）的应用前端、企业脚本和未来 MCP tools 可以消费应用层的 signal container，让 AI 或企业系统不用直接理解 HookReady、ABI 和 event topic。工具可以列任务、取 container、准备证据、签名、提交、读 proof；阶段提交授权仍始终来自 `UVPStateMachine` 与 `UVPIdentityRegistry`。
 
 ## 相关页面
 

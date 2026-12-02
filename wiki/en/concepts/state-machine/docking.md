@@ -10,71 +10,68 @@ status: verified
 
 > Prerequisite reading: [Birth Signals and Order Entries](../core/trigger.md)
 
-A Dock is the single channel for cross-order collaboration: one Zhixu (side B) publishes an independent `kind: Dock` document declaring "which output signal of which stage is emitted when which fact condition on which source of another Zhixu (side A) holds." At runtime the B order selects a dock supplier on its attach stage, writes the A order id, and pokes the window; when the A/B windows intersect, the B output signals are emitted into the B order.
+A Dock is the dual-track peripheral controller spec for cross-order collaboration: an independent `kind: Dock` document declares which output signal of which stage of a target Zhixu (side B) emits when which fact condition holds on which source of another Zhixu (side A). The protocol core (`UVPStateMachine`) contains neither `supplierType: dock` nor kernel `dock_link`, and the target Zhixu is Dock-unaware; on chain, the standalone peripheral `UVPDockController` (`uvp-protocol/contracts/uvp-dock/`) consumes `uvp.dock.v1` and submits ordinary target-order signals as an ordinary registered supplier.
 
 Both orders are independent `UVPStateMachine` orders with the composite identity `(planId, orderId)`. A Dock maps facts that already happened in the A order into emission conditions on the B order; order creation still comes from each order's own birth channel. The invariant overview is in [Protocol Boundaries](../protocol-boundaries.md).
 
-## State-Machine Objects
+## Peripheral Controller Objects
 
 | Object | Meaning |
 | --- | --- |
-| Dock document | The B-side `kind: Dock` definition: `spec.from{zhixu,source}` / `spec.to{zhixu,stage}` / `spec.signalMap`; the compiled artifact is `uvp.dock.v1`, identity `dkid = zd-<32hex>`. |
-| dock stage | The B-side target stage declaring `executor.supplierType: dock` and `receiveSignals`; its hooks carry the `HOOK_FLAG_DOCK_EXECUTOR` flag. |
-| dock supplier selection | The order-level patch that selects a dock supplier once on the attach stage of one B order; it stays fixed afterwards. |
-| binding | The A→B relation determined by the `dock_link` file entry (A order id); its on-chain identity is the seven-word `bindingId`. |
-| output window | One row per B output signal: the A window (the A-side `validWhen` program) and the B window (the B-side `sendSignals.validWhen` admission). |
+| Dock document | Standalone `kind: Dock` definition: `spec.from{zhixu,source}` / `spec.to{zhixu,stage}` / `spec.signalMap`, compiled by `uvp-core analyzeDock` into `uvp.dock.v1`. |
+| `UVPDockController` | Peripheral controller deployed outside the frozen core: self-registers as a supplier in `UVPIdentityRegistry` (`controllerSupplierId`) at construction and does not enter `UVPStateMachine.freezeModules()`. |
+| Target stage assignment | The target Zhixu's `to.stage` assigns `UVPDockController` as an ordinary static default, candidate, or dynamic stage (`effectiveStageAccount == address(controller)`), and must not be a birth stage. |
+| `DockLink` | Unidirectional A→B runtime order binding established through `bindLink` / `bindLinkPair` with consent from a selector-bound `toConsentStageId` effective account; on-chain identity is `linkId`. |
+| Output window | One row per B output signal: the A window (the A-side `validWhen` program) and the B window (the B-side `UVPStateMachine.signalAdmissionVerdict` admission). |
 
-## Registration: the B-Side Dock Declaration
+## Registration: Declaring Static Dock Templates
 
-`UVPDockRegistry` (ABI 0.1) holds the static Dock registry. `registerDock` writes the from/to plans, `from.source`, `to.stage`, docHash, and every output's window instruction program (atoms + `SIGNAL` / `NOT` / `AND` / `OR` / `DELAY`). Registration is permissionless, and every output and atom must prove membership against the corresponding plan's `capabilitiesRoot`, so a Dock only references declared signals.
+`UVPDockController` (ABI `0.1`) holds the static Dock template registry. `registerDock(fromPlanId, fromSourceId, toPlanId, toStageId, toSourceId, docHash, outputs[])` stores the source/target plans, `fromSourceId`, `toStageId`, `toSourceId`, `docHash`, and every output's window instruction program (atoms + `SIGNAL` / `NOT` / `AND` / `OR` / `DELAY`). Registration is permissionless; every output and atom proves membership directly through `UVPStateMachine.verifySignalCapability`, and the target stage must not be a birth stage (`DockToStageIsBirthStage`).
 
-- Identity: `dkid = bytes32(bytes16(docHash))`; `docHash` derives from the Dock document content (domain `uvp:dock-uid:v1`, excluding `metadata.name` / `metadata.annotations`).
-- Read surface: `getDock(dkid)` / `dockOutputCount(dkid)` / `getDockOutput(dkid, outputIndex)`; the argument is the **dkid word** (the artifact `dkid` right-padded).
+- Identity: `dkid = dockIdFor(...)` (domain `"uvp.dock.id.v1"`, covering source/target plans, source/stage, `docHash`, and outputs hash); duplicate registration reverts `DockAlreadyRegistered`.
+- Read surface: `getDock(dkid)` / `dockOutputCount(dkid)` / `getDockOutput(dkid, outputIndex)`.
 - Event: `DockRegistered` carries the full outputs, atoms, and A-window programs.
-- The cloud-track registration endpoint and error codes are in the Dock endpoints of `uvp-cloud.md`; per-syntax acceptance differences across tracks are in `uvp-chain.md` Appendix B in the `uvp-eth` repo.
+- On the cloud track, `uvp`'s built-in Dock module consumes the same `uvp.dock.v1` spec; see `uvp-core/docs/cross-track-matrix.md`.
 
-## Supplier Selection: a One-Time Decision of the B Order
+## Binding: `bindLink` / `bindLinkPair`
 
-The attach stage's dock supplier is selected through the order-level stage supplier patch: `UVPStagePatchModule` (ABI 0.1) exposes `selectStageDockSupplier` / `selectStageDockSupplierFor`, which take a `StageDockSupplierSelection`; the selector stage signs it with EIP-712 (domain `stageSupplierPatch` 1; the direct call path uses `msg.sender` as selector and it must be the selector stage's assigned supplier account).
+Establishing a unidirectional binding between concrete A and B orders takes two steps:
 
-The contract checks that the stage's hooks carry `HOOK_FLAG_DOCK_EXECUTOR`, that the selector binding relation holds, and that the supplier SID is `active`. Replaying the same dkid + supplier is absorbed idempotently; replacing the selection is rejected loudly (`StageDockSupplierAlreadySelected`). The `StageDockSupplierSelected` event records targetStageId, dockId, supplierId, and patchNonce. Once selected, the supplier stays fixed and the dock stage only follows this one-time selection path (generic stage supplier patches reject with `StageSupplierPatchForbiddenOnDockStage`).
+1. Assign `toStageId` on the B order to `UVPDockController` (`stateMachine.effectiveStageAccount == address(controller)`), using regular `UVPStagePatchModule.applyStageSupplierPatch` if `toStageId` is a dynamic or candidate stage.
+2. The effective account of a `toConsentStageId` with a selector binding to `toStageId` (verified via `UVPStateMachine.verifyStageSelectorBinding`) authorizes `bindLink(req, "")` directly or signs EIP-712/EIP-1271 typed data (domain `UVPDockController` `1`, primary type `UVPDockControllerBindLink`) for relayed `bindLink` or paired atomic `bindLinkPair`.
 
-## Binding: the A Order Id Is the Relation
-
-A binding is determined by the attach stage's file-map entry `dock_link`: the key is `keccak("dock_link")` and the value is the canonical A order id (`0x` + 64 hex). Writing establishes the binding, rewriting switches it, and the same A order id returns to the same binding.
-
-The on-chain binding identity is seven 32-byte words:
+At most one `DockLink` may occupy a target stage slot (`DockStageAlreadyLinked`; self-loops revert `DockSelfLoop`). The on-chain `linkId` formula is:
 
 ```text
-bindingId = keccak256(abi.encode("uvp.dock.binding_id.v1",
-  dkid, toPlanId, toOrderId, toStageId, fromPlanId, fromOrderId))
+linkId = keccak256(abi.encode("uvp.dock.link.v1",
+  dkid, fromPlanId, fromOrderId, toPlanId, toOrderId, toStageId))
 ```
 
-The `contentHash` of the `dock_link` file record authenticates the revealed payload only at poke time: a payload that disagrees with the record reverts with `DockBindingContentHashMismatch`. Binding identity, events, views, and fact provenance all use `bindingId`.
+A successful bind emits `DockLinkBound`, carrying `linkId`, `dkid`, both `(planId, orderId)` pairs, `toStageId`, `toConsentStageId`, and `toConsent`.
 
-## Windows and Emission: Poke
+## Windows and Emission: `reconcile` / `reconcileOutput`
 
-`pokeDockBinding(planId, orderId, targetStageId, payloadContent, fromOrderId, outputCapabilityProofs[])` is the permissionless evaluation entry:
+`reconcile(linkId, outputCapabilityProofs[])` and `reconcileOutput(linkId, outputIndex, capabilityProof)` are permissionless progression entries:
 
-1. verify the `dock_link` payload and content hash, and confirm the A order belongs to the Dock's from plan;
-2. evaluate the A window over A-order facts with `evaluateDockWindow` (the same evaluator as hooks; `~` closes on fact arrival, `+T` delays the anchor);
-3. for every output, re-check the B-side `sendSignals.validWhen` admission (Ready over the pre-state);
-4. write every satisfied output into the B order through `submitDockOutputSignalFromModule`, first-win per output; an output whose A/B windows have not yet intersected stays pending.
+1. Skip if the B signal already exists on the target order (first-win);
+2. Evaluate the A window over A-order facts at `block.timestamp` via `UVPDockEvaluator` (same evaluator semantics as hooks; `~` closes on fact arrival, `+T` delays the anchor);
+3. Check target stage materialization and `UVPStateMachine.signalAdmissionVerdict == Ready` (emitting `DockOutputDeferred` if deferred);
+4. When ready, call `UVPStateMachine.submitSignal(submission, "")` directly with `submitter = address(controller)` through the ordinary stage authority gate with no core bypass.
 
-Events: `DockBindingPoked` (once per transaction, with bindingId, fromOrderId, supplierId, and emittedCount) and `DockOutputSubmitted` (once per output, with bindingId, outputIndex, signalId, supplierId). The B fact's provenance carries the `bindingId`.
+Events: `DockLinkReconciled(linkId, emittedCount)`, `DockOutputSubmitted(linkId, outputIndex, toOrderId, toPlanId, toSourceId, signalId, payloadHash, idempotencyKey)`, and `DockOutputDeferred`.
 
 ## Read Surface and Replay
 
-- On-chain reads: `getStageDockBinding(planId, orderId, targetStageId, fromOrderId)` reports the current binding (dock, supplierId, supplierAccount, fromPlanId, bindingId); `dockOutputWindow(...)` reports current A/B window satisfaction, relative `dueInSeconds`, and emitted status. Historical window times are carried by on-chain events.
-- Chain-read DTO: `uvp.dockBinding.v1` (`binding_id`, `dkid`, from/to identities, output windows and emitted flags, `pending`), assembled by chain-services from events and read views; projections must be rebuildable from events.
-- Replay: binding state is rebuilt from the dock supplier selection record, the `dock_link` file entry, and poke/emission events; replay converges to the same binding set and the same B fact set.
+- On-chain reads: `getLink(linkId)` and `getStageLink(toPlanId, toOrderId, toStageId)` report binding state; `dockOutputWindow(linkId, outputIndex)` returns live `(active, srcSatisfied, srcDueAt, dstAdmissionReady, emitted)`, and historical window times are not stored on chain.
+- Chain-read service: `uvp-chain-services` serves read-only projections rebuilt from `UVPDockController` events via `GET /chain/docks`, `GET /chain/docks/:dkid`, and `GET /chain/dock-links/:linkId`.
+- Replay: cross-order links and emission facts are fully rebuilt from `DockRegistered`, `DockLinkBound`, `DockOutputSubmitted`, and the two orders' events.
 
 ## Boundaries
 
-- Both orders are independent: `(planId, orderId)` composite identity; cross-plan references always carry `planId`, and the two sides are linked by the composite identity.
-- Terminal state is driven only by the local stage/order end; a Dock output only expresses the B signal mapped from A-window facts.
-- The target `to.stage` declares its binding surface through `receiveSignals`; birth is carried only by birth signals ([Birth Signals and Order Entries](../core/trigger.md)).
-- Store trial composition, review, and dock sessions are off-chain workflow material; formal facts are `DockRegistered`, `StageDockSupplierSelected`, `DockBindingPoked`, `DockOutputSubmitted`, and the events of both orders.
+- Both orders are independent: `(planId, orderId)` composite identity; cross-plan references always carry `planId`.
+- Zero Dock primitives in the protocol core: target Zhixus do not declare `supplierType: dock`, the core state machine has no internal `dock_link` bypass, and the controller submits through ordinary `UVPStateMachine.submitSignal` and `validWhen` admission.
+- The target `to.stage` must not be a birth stage; birth is carried only by birth signals ([Birth Signals and Order Entries](../core/trigger.md)).
+- Store trial composition, review, and dock sessions are off-chain workflow material; formal facts are `UVPDockController` events and the events of both orders.
 - Unknown, pending, reverted, and retryable states stay distinct in the rendered result.
 
 For the collaboration narrative, see [Dock Collaboration](../apps/zhixu-as-executor.md).

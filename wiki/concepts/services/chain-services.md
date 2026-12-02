@@ -11,28 +11,28 @@ status: verified
 
 它是可 fork 的链下服务包。任何参与者、凝结核、审计方或第三方集成都可以下载、fork、编译并运行自己的实例；只要遵守 ABI、event、EIP-712、canonical hash 和 generic read API 边界，不同实例可以从同一组链事件重建同一类事实视图。
 
-本包边界：chain indexer、projection、generic read API、proof verifier 与 chain health；业务行、钱包会话、证据/治理写路径与提交编排由产品侧应用（used-car/backend）持有，chain 进程只持链投影、不广播交易、不生成业务签名。
+本包边界：纯 TS、零 Rust 链上只读 indexer、规范化关系型 Postgres 投影、`/chain/*` 通用链读 API（含 `/chain/suppliers` 与 `/chain/identity-state`）与运维端点；与 Store 和业务后端零耦合。业务行、钱包会话、证据/治理写路径与提交编排由外部独立应用仓持有，chain 进程只持链投影、不广播交易、不生成业务签名。
 
 ```text
-UVPDeploymentRegistry / UVPStateMachine / UVPIdentityRegistry events
-  -> chain-services indexer and replayed projections
-  -> plan_artifacts / dock_artifacts read projections
-  -> generic chain read API / uvp-client integration / ops views
+UVPStateMachine / UVPStagePatchModule / UVPIdentityRegistry / UVPDockController / UVPStageTagAnchor / UVPComplianceAnchor events
+  -> chain-services indexer and normalized Postgres projections
+  -> immutable recorded plan_artifacts for capability vocabulary enrichment
+  -> generic /chain/* read API / uvp-client /chain-read / ops views
 ```
 
 ## 为什么可重建
 
-可重建的意思是事实源仍在链上。Chain Services 把事件变成订单/任务/阶段投影、把证明变成 DTO、把 plan/Dock 编译产物组织成读投影、把 Dock binding 的当前窗口读成 live 值。它所有公开结论都必须能回到链上事件、签名、公证哈希或可重放投影。
+可重建的意思是事实源仍在链上。Chain Services 把事件变成规范化关系型 Postgres 投影（订单、计划、阶段指派、阶段文件、Dock 与 `DockLink`、供应商状态与合规锚点），并结合不可变记录的 `plan_artifacts` 补全能力词表。它所有公开结论都必须能回到链上事件、签名、公证哈希或可重放投影。
 
 | 问题 | 事实源 | Chain Services 的角色 |
 | --- | --- | --- |
-| plan 是否提交并 finalized | `UVPStateMachine` event | 索引、查询、展示 plan projection。 |
-| order 是否开始、signal 是否提交 | `OrderRegistered`、`SignalSubmitted`、`HookReady` 等事件 | 重放成订单、任务、timeline 和 proof rows。 |
-| stage supplier 与 Dock binding | `StageSupplierPatchApplied`、`StageSupplierAssigned`、`StageDockSupplierSelected`、`DockBindingPoked`、`DockOutputSubmitted` | 投影 supplier 指派、binding 与 output 发射；A/B 窗口读时从 `dockOutputWindow` 取 live 值。 |
-| 阶段文件映射 | `StageFileWritten` | 按同一事务内日志序重放 `key -> payload`。 |
-| 线下主体对应哪个钱包 | `UVPIdentityRegistry` event | 重建 identity binding projection，供展示名称。 |
-| 用户是否签过某个业务动作 | EIP-712 signer recovery 和链上 authorization | 校验 payload；不替用户签名。 |
-| Store 工作流与业务行 | 产品侧应用 workflow storage | 不在链上；链上 proof 或 trust publication 另行展示。 |
+| plan 是否提交并 finalized | `UVPStateMachine` event | 索引、查询、展示 `/chain/plans*` 投影。 |
+| order 是否开始、signal 是否提交 | `OrderRegistered`、`SignalSubmitted`、`HookReady` 等事件 | 重放成 `/chain/orders*` 订单、阶段与 hook 投影。 |
+| stage supplier 与外围 `DockLink` | `StageSupplierPatchApplied`、`StageSupplierAssigned`、`DockRegistered`、`DockLinkBound`、`DockOutputSubmitted` | 投影 supplier 指派、静态 Dock 与单向 `DockLink`；当前 A/B 窗口由链上 `UVPDockController.dockOutputWindow` 视图直接读取。 |
+| 阶段文件映射 | `UVPStateMachine` 的 `StageFileWritten` | 按同一事务内日志序重放 `key -> payload`。 |
+| 供应商 SID、状态与合规锚定 | `UVPIdentityRegistry` 与 `UVPComplianceAnchor` events | 重建 `/chain/suppliers*` 与 `/chain/identity-state` 投影（不含 subject 命名空间）。 |
+| 用户是否签过某个业务动作 | EIP-712/EIP-1271 验签与链上授权 | 校验 payload；不替用户签名。 |
+| Store 工作流与业务行 | 外部应用仓 workflow storage | 不在链上，亦不进入 `uvp-chain-services`。 |
 
 ## 可 fork 的运行形态
 
@@ -58,16 +58,16 @@ fork 或自部署时必须守住这些接口约束：
 | [Relayer](relayer.md) | uvp-client / 应用侧 | gas payer 与广播**角色**；不生成业务签名。 |
 | [Notifications 与 Reconcile](notifications-reconcile.md) | 产品侧应用 | delivery intent 与 reconciliation 属运营 workflow。 |
 | [Storage、Migration 与 Runtime Profile](storage-runtime.md) | `src/storage/`、`src/config/`、`migrations/` | Postgres-only 存储、migration、testnet fail-closed profile。 |
-| [API Routes](api-routes.md) | `src/api/routes/` | 链读、身份绑定、诊断、运维与业务面迁移响应 route module 归属。 |
+| [API Routes](api-routes.md) | `src/api/routes/` | 链读（订单/计划/Dock/供应商与身份状态）、诊断与运维 route module 归属。 |
 
 ## 子系统地图
 
 | 子系统 | 输入 | 输出 |
 | --- | --- | --- |
-| Indexer | deployment registry、state-machine、Identity Registry logs。 | `OrderRegistered`、`SignalSubmitted`、`HookStatusChanged`、`HookReady`、`StageSupplierPatchApplied`、`StageDockSupplierSelected`、`DockBindingPoked`、`DockOutputSubmitted`、`StageFileWritten` 等事件的归一化投影与 sync status。 |
-| Projection storage | replayed events、projection snapshot。 | Postgres store；可擦除重建的查询状态。 |
-| Plan/Dock artifacts | uvp-core 编译产物记录 CLI。 | `plan_artifacts` / `dock_artifacts` 行级不可变读投影；缺失或身份不一致 fail-closed。 |
-| Chain read API | 投影快照、plan artifacts、dock binding window reader。 | `/chain/*`、`/identity/bindings` 通用链读与 A/B 窗口 live enrichment。 |
+| Indexer | 核心与外围合约日志（`UVPStateMachine`、`UVPStagePatchModule`、`UVPIdentityRegistry`、`UVPDockController`、`UVPStageTagAnchor`、`UVPComplianceAnchor`）。 | `OrderRegistered`、`SignalSubmitted`、`HookStatusChanged`、`HookReady`、`StageSupplierPatchApplied`、`StageFileWritten`、`SupplierRegistered`、`SupplierStatusChanged`、`DockRegistered`、`DockLinkBound`、`DockOutputSubmitted`、`StageTagSet`、`DisclosureCommitted` 等事件的规范化投影与 sync status。 |
+| Projection storage | replayed events、projection snapshot。 | Postgres store；可擦除重建的规范化关系型查询状态。 |
+| Plan artifacts | `POST /admin/ops/plan-artifacts` 不可变记录。 | `plan_artifacts` 行级不可变读投影，用于能力词表补全；缺失或身份不一致 fail-closed。 |
+| Chain read API | 规范化投影与 plan artifacts。 | `/chain/*` 通用链读（订单、计划、Dock 与 DockLink、供应商与综合身份状态）。 |
 | Proof verifier | metadata hash、evidence hash、Zhixu hash、object handle。 | proof mismatch report 与 evidence metadata。 |
 | Diagnostics/ops | readiness、sync status、admin 操作。 | redacted diagnostics 与运维路由。 |
 | Config/security/shared | env、runtime profile、audit/redaction rules。 | fail-closed runtime checks、redacted diagnostics、shared types。 |

@@ -34,13 +34,13 @@ prepare UVPStateMachineSignalSubmission typed data
 | 阶段文件写入 | 某个订单里 target stage 的 `{key, payload}` 映射。 | 正文留在链下；同 key 覆盖、整笔原子；事件 `StageFileWritten`。 |
 
 - stage supplier patch 入口：`UVPStagePatchModule.applyStageSupplierPatch` / `applyStageSupplierPatchFor`（以 `previousSupplierId` 区分 assign / handoff；`candidateProof` 成员证明），事件 `StageSupplierPatchApplied`。
-- dock supplier 选择：`selectStageDockSupplier` / `selectStageDockSupplierFor` 一次性选定，事件 `StageDockSupplierSelected`；binding 与 output 发射事件 `DockBindingPoked` / `DockOutputSubmitted`。
-- 阶段文件写入入口：`submitSignal` 的 `files: StageFile[]`（`signalId == 0` 为纯文件写入），由 `UVPFileResourceModule.applyStageFiles` 同 key 覆盖。
+- 外围 Dock 绑定与推进：`UVPDockController.bindLink` / `bindLinkPair` 建立单向 `DockLink`（事件 `DockLinkBound`），`reconcile` / `reconcileOutput` 推进发射（事件 `DockLinkReconciled` / `DockOutputSubmitted` / `DockOutputDeferred`）。
+- 阶段文件写入入口：`submitSignal` 的 `files: StageFile[]` 与 `fileWriterProof`（`signalId == 0` 为纯文件写入），由 `UVPStateMachine`（经 `UVPSignalSubmission` 链接库）直接落账、同 key 覆盖，发 `StageFileWritten`。
 - 两类动作都是订单级事实，projection 从同一事件流重建；typed data、call builder 与 digest 由 `uvp-client/package/src/core/` 与 `uvp-protocol/packages/protocol-bindings/` 维护。
 
 ## 投影入口
 
-chain-services 的投影入口为 `src/indexer/projections/stage.ts`（`StageSupplierPatchApplied` / `StageDockSupplierSelected` / hook 生命周期）、`src/indexer/projections/stage-files.ts`（`StageFileWritten`）与 `src/indexer/projections/dock.ts`（binding 与 output）；通用链读见 `src/api/routes/chain-read.ts`。
+chain-services 的投影入口位于 `src/indexer/projections/`（覆盖 `StageSupplierPatchApplied`、`StageFileWritten`、`DockRegistered`、`DockLinkBound`、`DockOutputSubmitted` 与 hook 生命周期）；通用链读见 `src/api/routes/chain-read.ts`、`chain-plans-docks.ts` 与 `chain-suppliers.ts`。
 
 ## 边界
 

@@ -54,11 +54,10 @@ A Dock establishes a binding on an existing order and emits B output signals; or
 A chain stage can only materialize through its own order-trigger hook or an EMIT_READY hook, and every stage needs at least one materialization path:
 
 - Birth stage: each birth signal synthesizes one order-trigger hook; it materializes even without `receiveSignals`.
-- Other stages: a receive hook of a stage with a static executor (plain or dock) compiles to EMIT_READY; a dynamic stage without an `executor` block materializes through its own receive hook's EMIT_READY and carries `HOOK_FLAG_DYNAMIC_EXECUTOR` (flags bit 32), with the selector assigning its supplierId at runtime before the first signal.
+- Other stages: a receive hook of a stage with a static executor (`individual`/`organization`) compiles to EMIT_READY; a dynamic stage without an `executor` block materializes through its own receive hook's EMIT_READY and carries `HOOK_FLAG_DYNAMIC_EXECUTOR` (flags bit 32), with the selector assigning its supplierId at runtime before the first signal.
 - A stage with neither birth signals nor `receiveSignals` compiles to zero hooks and can never materialize; `uvp-core analyze` rejects it wholesale at compile time.
-- Dock stage: its receive hooks carry the `HOOK_FLAG_DOCK_EXECUTOR` flag (flags bit 16), and its supplier is written by a one-time order-level selection; a dock stage has no order-trigger hook.
 
-The full hook flag set: `1 = ORDER_TRIGGER_MINT`, `4 = EMIT_READY`, `8 = ADMISSION`, `16 = DOCK_EXECUTOR`, `32 = DYNAMIC_EXECUTOR`.
+The full hook flag set: `1 = ORDER_TRIGGER_MINT`, `4 = EMIT_READY`, `8 = ADMISSION`, `32 = DYNAMIC_EXECUTOR` (the protocol core defines no dock-specific flag).
 
 ## Runtime and Proof
 
@@ -78,7 +77,7 @@ receive hook evaluates
 
 ## Acceptance Surface
 
-- The stage field closed set: `name`, `source`, `executor`, `selectedStages`, `sendSignals`, `receiveSignals`, `fileResources`, `fileWriters`.
-- Birth entries lie within the stage's `sendSignals` and are unique; a birth stage uses a static plain executor.
-- In-order fact connections use only `receiveSignals` `source::condition` expressions; cross-order collaboration uses an independent `kind: Dock` document plus the target stage's `executor.supplierType: dock`, as described in [Dock and Binding](../state-machine/docking.md) and [Dock Collaboration](../apps/zhixu-as-executor.md).
+- The stage field closed set: `name`, `source`, `executor`, `selectedStages`, `sendSignals`, `receiveSignals`, `fileResources`, `fileWriteTargets`.
+- Birth entries lie within the stage's `sendSignals` and are unique; a birth stage uses a static executor (`individual`/`organization` with a non-empty `supplierID`).
+- In-order fact connections use only `receiveSignals` `source::condition` expressions; cross-order collaboration uses a standalone peripheral `kind: Dock` document plus peripheral `UVPDockController` (the target Zhixu is Dock-unaware and has no `supplierType: dock`), as described in [Dock and Binding](../state-machine/docking.md) and [Dock Collaboration](../apps/zhixu-as-executor.md).
 - Definition shape, field-level validation, and per-track acceptance follow the `uvp-core` language manual and `uvp-chain.md` Appendix B in the `uvp-eth` repo.

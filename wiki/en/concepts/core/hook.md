@@ -9,7 +9,7 @@ status: verified
 # Hook
 
 > Prerequisite reading: [Core Concepts](../README.md)
-A Hook is the smallest rule by which the state machine decides "whether a stage condition holds". It is not an HTTP webhook or an external-system callback; it is a state-machine condition over an Order's fact set. Each entry of a Zhixu stage's `receiveSignals` compiles into one `kind=receive` hook; a birth signal (a `sendSignals` entry with `trigger: true`) also synthesizes one order-trigger hook (same `kind=receive`, `orderTriggerKind: trigger`). Dock stages produce no extra pseudo-hooks — their receive hooks carry the dock executor flag, and cross-order emission conditions are declared by a separate `kind: Dock` document.
+A Hook is the smallest rule by which the state machine decides "whether a stage condition holds". It is not an HTTP webhook or an external-system callback; it is a state-machine condition over an Order's fact set. Each entry of a Zhixu stage's `receiveSignals` compiles into one `kind=receive` hook; a birth signal (a `sendSignals` entry with `trigger: true`) also synthesizes one order-trigger hook (same `kind=receive`, `orderTriggerKind: trigger`). Cross-order emission conditions do not produce extra pseudo-hooks in the target Zhixu; they are declared in a standalone peripheral `kind: Dock` document and submitted at runtime by the standalone peripheral `UVPDockController` as an ordinary assigned supplier account.
 
 A Hook is only a condition. When a hook with `emitReady=true` becomes Ready, the chain emits `HookReady`; `orderTriggerKind` states whether that Ready lands on a birth entry. Product/Store should project only confirmed `HookReady` events as formally executable tasks.
 
@@ -19,7 +19,7 @@ Nuclei declare in-order hook conditions in stage `receiveSignals` and birth sign
 
 ## What It Produces
 
-Hook evaluation produces `HookStatusChanged` transitions; the first time a hook with `emitReady=true` becomes Ready it emits `HookReady`, which is the projection basis for Product tasks, Store intents, and adapter jobs. `orderTriggerKind` is the closed set `none` and `trigger`: ordinary receive hooks are `none`, birth hooks are `trigger`; dock stages are distinguished by the `dockExecutor` flag rather than a new kind. The compiled artifact's `triggers[]` enumerates every `trigger` order-trigger hook.
+Hook evaluation produces `HookStatusChanged` transitions; the first time a hook with `emitReady=true` becomes Ready it emits `HookReady`, which is the projection basis for Product tasks, Store intents, and adapter jobs. `orderTriggerKind` is the closed set `none` and `trigger`: ordinary receive hooks are `none`, birth hooks are `trigger`; dynamic-executor stages are distinguished by `HOOK_FLAG_DYNAMIC_EXECUTOR` (flag 32) rather than a new kind. The compiled artifact's `triggers[]` enumerates every `trigger` order-trigger hook.
 
 ## Where Authority Comes From
 
@@ -27,7 +27,7 @@ The authoritative form of hook conditions is on-chain `UVPStateMachine.StoredHoo
 
 ## Hook Expressions
 
-Normal Hook expressions use the `source::condition` form. The parser requires both a source and a condition; Hook conditions are evaluated only over the current order's fact set. Cross-order facts do not turn a Hook into a cross-order subscription: the B side declares emission conditions with a static Dock, and runtime binding/poke writes satisfied B outputs as in-order facts which the hook then consumes:
+Normal Hook expressions use the `source::condition` form. The parser requires both a source and a condition; Hook conditions are evaluated only over the current order's fact set. Cross-order facts do not turn a Hook into a cross-order subscription: an independent peripheral `kind: Dock` declares the emission conditions, and at runtime `UVPDockController.reconcile` writes satisfied B outputs as ordinary in-order facts via `UVPStateMachine.submitSignal`, which the hook then consumes:
 
 ```text
 source::condition
@@ -59,7 +59,7 @@ The parser rejects conditions without positive anchors and rejects `OR` branches
 
 ## What Is Stored in the HookPlan
 
-The compiler generates one `kind=receive` hook per `receiveSignals`; each `sendSignals` entry with `trigger: true` synthesizes one order-trigger hook (single `SIGNAL` instruction, `emitReady=true`, `orderTriggerKind: trigger`); `validWhen` declarations compile into standalone admission entries (flag 8). A dock stage's receive hooks carry the `HOOK_FLAG_DOCK_EXECUTOR` (flag 16) marker; the executor is selected at runtime and no birth hook is generated.
+The compiler generates one `kind=receive` hook per `receiveSignals`; each `sendSignals` entry with `trigger: true` synthesizes one order-trigger hook (single `SIGNAL` instruction, `emitReady=true`, `orderTriggerKind: trigger`, flag 1); `validWhen` declarations compile into standalone admission entries (flag 8); receive hooks of a dynamic stage without an `executor` block carry `HOOK_FLAG_DYNAMIC_EXECUTOR` (flag 32). The protocol core defines no dock-specific hook flag.
 
 A readable hook typically contains:
 
@@ -70,8 +70,8 @@ A readable hook typically contains:
 | `stageIdentifier` | Which stage this hook belongs to. |
 | `hookName` | Hook name, from a `receiveSignals` key; a synthesized birth hook uses the signal name. |
 | `orderTriggerKind` | `none` or `trigger`; states whether Ready lands on a birth entry. |
-| `emitReady` | Whether Ready emits `HookReady`. |
-| `dockExecutor` | Whether the hook belongs to a dock stage (flag 16). |
+| `emitReady` | Whether Ready emits `HookReady` (flag 4). |
+| `dynamicExecutor` | Whether the hook belongs to a dynamic-executor stage without a static `executor` block (flag 32). |
 | `rawExpression` | Original expression. |
 | `normalizedExpression` | Expression normalized by the compiler. |
 | `ast` | The hook condition AST. |

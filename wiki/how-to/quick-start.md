@@ -23,12 +23,11 @@ fixture 和 EIP-712 domain 的漂移检查。它们不花 gas，也不需要私�
 
 ## 合约本地检查
 
-前置条件：Foundry 已安装。命令在合约目录中运行：
+前置条件：Foundry 已安装。命令从仓库根目录运行（覆盖 `uvp-contracts`、`uvp-dock` 与 `uvp-periphery`）：
 
 ```bash
-cd uvp-protocol/contracts/uvp-contracts
-forge build
-forge test
+pnpm contracts:build
+pnpm contracts:test
 ```
 
 验证标准：build 与 test 全部通过。如果合约 ABI、bytecode、event topic、selector
@@ -50,8 +49,9 @@ indexer、executor 和部署脚本同步。
 | `pnpm check` | 所有 package 的 typecheck。 |
 | `pnpm test` | 所有 package 的 test。 |
 | `pnpm build` | 所有 package 的 build。 |
-| `pnpm lint` | 有 lint 脚本的 package 执行 lint。 |
-| `pnpm verify:protocol-freeze` | 校验当前全部冻结 ABI/hash fixture、EIP-712 domain 与 `uvp-stack.v1.json` 兼容矩阵：全部冻结 ABI 夹具统一 `0.1`（stateMachine、plan-registration、stage-patch、dock-registry、file-resource、lens、plan-metadata、derived-signal、supplier-registry、deployment-registry、identity-registry）；EIP-712 域统一 `1`（productSubmit、derivedSignal、stageSupplierPatch）。 |
+| `pnpm contracts:test` | 运行 `uvp-contracts`、`uvp-dock` 与 `uvp-periphery` 全部 Foundry 合约测试。 |
+| `pnpm verify:protocol-freeze` | 构建 Rust 核心与合约，校验 5 个核心冻结 ABI/hash 夹具（`UVPStateMachine`、`UVPPlanRegistration`、`UVPSignalSubmission`、`UVPStagePatchModule`、`UVPIdentityRegistry`）、3 个外围合约（`UVPDockController`、`UVPStageTagAnchor`、`UVPComplianceAnchor`，ABI 统一 `0.1`）、6 个 EIP-712 域（统一 `1`）以及 `uvp-stack.v1.json` 兼容矩阵。 |
+| `pnpm verify:version-truth` | 校验 release 记录与 wiki 版本矩阵页与 `uvp-stack.v1.json` 一致。 |
 | `pnpm no-spend:safety` | 运行 deploy 包的 no-spend 检查和环境文件校验；不花 gas。 |
 
 验证方式：对应命令退出码为 0。

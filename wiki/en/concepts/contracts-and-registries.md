@@ -7,25 +7,28 @@ status: verified
 
 # Contracts and Registries
 
-The on-chain fact layer consists of `UVPStateMachine`, the frozen functional modules, `UVPIdentityRegistry`, and `UVPDeploymentRegistry`. Store and Chain Services may index and interpret these facts, but they cannot rewrite them.
+The on-chain fact layer consists of 5 frozen core contracts (`UVPStateMachine`, linked libraries `UVPPlanRegistration` and `UVPSignalSubmission`, and 2 frozen external module slots `UVPStagePatchModule` and `UVPIdentityRegistry`) plus standalone peripheral contracts (`UVPDockController`, `UVPStageTagAnchor`, `UVPComplianceAnchor`). Store and Chain Services may index and interpret these facts, but they cannot rewrite them.
 
-## UVPStateMachine and Modules
+## UVPStateMachine and Core Modules
 
 - The publisher signs to commit a Plan; any relayer broadcasts.
-- The publisher's signature commits the six PlanCommit fields: publisher / hooksHash / capabilitiesRoot / supplierBindingsRoot / fileWritersHash / deadline; `capabilitiesRoot` folds the signal capability and selector binding tables, `fileWriters` is committed separately by `fileWritersHash`, and `finalizePlan` only finalizes.
+- The publisher's signature commits the five PlanCommit fields: `publisher` / `hooksHash` / `capabilitiesRoot` / `supplierBindingsRoot` / `deadline`; `capabilitiesRoot` folds signal capability, stage selector binding, and `fileWriteTargets`-derived file-writer binding leaves, and `finalizePlan` only finalizes.
+- `UVPPlanRegistration` handles `commitPlan`/`finalizePlan`, and `UVPSignalSubmission` handles `submitSignal`; `UVPStateMachine` directly carries plan metadata verification (`capabilitiesRoot`, `verifySignalCapability`, `verifyStageSelectorBinding`, `verifyFileWriterBinding`) and stage file storage (`getStageFile`, `StageFileWritten`).
 - Only finalized Plans are allowed to create Orders.
-- Submission authority is carried by the source stage's assigned supplier account (plan default -> per-order stage supplier patch -> one-time dock selection); a relayer only broadcasts and never creates business signatures.
-- Signal, HookReady, stage supplier patch, stage file writes, Dock registration and bindings, and derived signals all leave replayable events.
-- Once configured, the seven module addresses (stage patch, derived signal, dock registry, plan metadata, lens, file resource, identity registry) are permanently frozen.
+- Submission authority is carried by the source stage's assigned supplier account (plan default -> per-order stage supplier patch); a relayer only broadcasts and never creates business signatures.
+- Signal, HookReady, stage supplier patch, and stage file writes all leave replayable events.
+- Once configured, the 2 external module slots (`stagePatchModule`, `identityRegistry`) are permanently frozen via `freezeModules()`.
 
 ## UVPIdentityRegistry
 
-The Registry is operated by Store and has two namespaces that do not authorize each other: the subject namespace records `subjectId <-> account` identity bindings with hash/URI and revocation history, purely as a trust attestation; the supplier namespace carries SID minting, a permanent account binding, and `pending/active/suspended/revoked` status, and is the StateMachine's only execution-authorization source. It does not certify Plans and does not record capability/reputation. Each StateMachine wires one `UVPIdentityRegistry` module slot.
+`UVPIdentityRegistry` is the single on-chain supplier identity boundary wired to `UVPStateMachine`: it records supplier capability/account bindings only (UUID SID minting, permanent 1:1 account binding, direct or EIP-712/EIP-1271 relayed self-registration via `registerSupplier`/`registerSupplierFor`, and registrar-gated `pending/active/suspended/revoked` status transitions). It contains no subject namespace or `IdentityBinding`, does not certify Plans, and does not record capability/reputation. Each StateMachine wires one `UVPIdentityRegistry` module slot.
 
-## UVPDeploymentRegistry
+## Standalone Peripheral Contracts (Outside Core `freezeModules()`)
 
-The Deployment Registry records Candidate, Canary, Active, Deprecated, and Retired cutover leads for StateMachine deployments. It cannot modify deployed contracts; it only tells observers which deployment the product currently selects.
+- `UVPDockController` (`uvp-protocol/contracts/uvp-dock/`): self-registers as a supplier, handles static `kind: Dock` registration, unidirectional `DockLink` binding, and A/B window reconciliation, submitting target-order signals via `UVPStateMachine.submitSignal` as an ordinary assigned supplier account.
+- `UVPStageTagAnchor` (`uvp-protocol/contracts/uvp-periphery/`): stores stage-scoped opaque KV tags `(planId, orderId, stageId, key) -> bytes32` with reverse lookup indexes, writable only by the stage's effective supplier account.
+- `UVPComplianceAnchor` (`uvp-protocol/contracts/uvp-periphery/`): permissionlessly anchors blinded disclosure batch roots, records direct or gasless EIP-712/EIP-1271 relayed disclosure commitments (`commitDisclosureFor`), and records registrar-scoped attestation revocations with no plaintext on chain.
 
 ## Centralization and Decentralization
 
-Centralization lives in Store's identity verification, name display, cataloging, tagging, recommendations, compliance operations, and default deployment selection. Decentralization shows in: anyone can read and replay events, any relayer can broadcast valid signatures, users can bypass Store with bare wallet addresses, and frozen contracts cannot be silently rewritten by a Store backend. Trust comes from verifiable signatures and immutable records, not from claims that "there is no operator". For the full discussion of this trust boundary, see [Protocol Boundaries](protocol-boundaries.md).
+Centralization lives in off-chain Store review, name display, cataloging, tagging, recommendations, compliance operations, and default deployment-manifest selection. Decentralization shows in: anyone can read and replay events, any relayer can broadcast valid signatures, users can bypass Store with bare wallet addresses, and frozen contracts cannot be silently rewritten by a Store backend. Trust comes from verifiable signatures and immutable records, not from claims that "there is no operator". For the full discussion of this trust boundary, see [Protocol Boundaries](protocol-boundaries.md).

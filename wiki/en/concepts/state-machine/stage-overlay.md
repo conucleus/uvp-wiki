@@ -15,17 +15,15 @@ Stage overlay is the order-level change mechanism: it lets one order assign a ne
 
 - A `StageSelectorBinding` between the patching stage and the target stage (membership proven by the bindingProof carried with the patch).
 - The patch selector must be the selector stage's currently effective assigned supplier account; there is no order-level internal patch authorization table.
-- The target supplier of a candidate stage must hit the Plan's kind=1 candidate leaf in `supplierBindingsRoot` committed at `commitPlan` (candidateProof membership proof); fixed stages always reject; dynamic stages need no proof and may assign any active SID; birth/dock stages always reject.
+- The target supplier of a candidate stage must hit the Plan's kind=1 candidate leaf in `supplierBindingsRoot` committed at `commitPlan` (candidateProof membership proof); fixed stages always reject; dynamic stages need no proof and may assign any active SID; birth stages always reject.
 - `previousSupplierId` distinguishes: `0` is an assign (before the target stage's first signal), non-zero is a handoff (after the first signal, and it requires the previous assigned supplier account's signature over the same digest).
 - The nonce must increase, so an older patch cannot overwrite a newer one.
 
-A patch only changes `stage -> supplierId` and writes no authorization set. The selected SID's supplier account thereby gains that stage's submission authority; a patch cannot expand the Plan's capability boundary. A later handoff moves the same stage, as long as it has not been written for the first time, to the new supplier; already-written Signals stay as recorded, and historical `SignalSubmitted` keeps its original submitter.
-
-A dock-stage supplier is a separate one-time selection path: `UVPStagePatchModule.selectStageDockSupplier` selects the dock supplier and emits `StageDockSupplierSelected`; replacing the selection is rejected with `StageDockSupplierAlreadySelected`. It is not a generic stage supplier patch; see [Stage Supplier Patch](executor-patch.md) and [Dock and Binding](docking.md).
+A patch only changes `stage -> supplierId` and writes no authorization set. The selected SID's supplier account thereby gains that stage's submission authority; a patch cannot expand the Plan's capability boundary. A later handoff moves the stage to the new supplier; already-written Signals stay as recorded, and historical `SignalSubmitted` keeps its original submitter. For cross-order collaboration, the target stage is likewise assigned to the peripheral `UVPDockController` through ordinary assignment (there is no dock-specific patch entry); see [Dock and Binding](docking.md).
 
 ## Stage File Writes
 
-The stage file map is a stage fact owned by `UVPFileResourceModule`: each stage keeps `StageFile{string key; bytes payload}`; the chain stores only the opaque payload, never the body, and carries no file-type semantics.
+The stage file map is a stage fact stored directly on `UVPStateMachine` (written via the `UVPSignalSubmission` linked library): each stage keeps `StageFile{string key; bytes payload}`; the chain stores only the opaque payload, never the body, and carries no file-type semantics.
 
 An order-level write travels in `submitSignal`'s `files` field:
 

@@ -13,9 +13,9 @@ Order App and uvp-client consume the same on-chain facts from different runtime 
 
 | Surface | One-line positioning | See |
 | --- | --- | --- |
-| zhixu-registry | Permissionless ZhixuRecord registry data layer: self-descriptions, signatures, and opaque refs only; no UI, review, or recommendation. | [Module Map](../../reference/module-map.md) |
-| Order App | The ordinary participant task tool: to-dos, submission confirmation, evidence fingerprints, on-chain proof, readiness. | [Order App](../apps/order-app.md) |
-| uvp-client | Integration tool for executors, enterprise systems, and supervised AI agent scripts: Product API mode and chain watcher mode paths. | [UVP Client](../apps/uvp-client.md), [Order App vs UVP Client](../apps/order-app-vs-uvp-client.md) |
+| `zhixu-store` | Standalone sibling repository (`../zhixu-store`) outside `uvp-eth` carrying off-chain catalog, record registration, and operational workflow. | [Module Map](../../reference/module-map.md) |
+| Order App | Participant-facing task frontend in external application repositories: to-dos, submission confirmation, evidence fingerprints, on-chain proof, readiness. | [Order App](../apps/order-app.md) |
+| `@uvp-eth/uvp-client` | Browser-safe pure-chain client SDK exporting only two entrypoints: `/core` (contract reads/writes, EIP-712, Multicall3 `readOrderAdmissibleSignals`) and `/chain-read` (read-only `/chain/*` HTTP client). | [UVP Client](../apps/uvp-client.md), [Order App vs UVP Client](../apps/order-app-vs-uvp-client.md) |
 
 The shared bottom line: none of these surfaces own order state — the authorized wallet's signature makes the business action. Registry records cannot replace `PlanRegistered`, `SignalSubmitted`, or the Identity Registry, and cannot generate business signatures on behalf of participants.
 

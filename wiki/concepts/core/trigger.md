@@ -54,11 +54,10 @@ Dock 在既有订单上建立 binding 并发射 B 输出信号，订单始终由
 链上阶段只能由本阶段 order-trigger hook 或 EMIT_READY hook 物化，每个阶段至少具备一个物化路径：
 
 - 出生阶段：每条出生信号合成一条 order-trigger hook，即使没有 `receiveSignals` 也能物化。
-- 其余阶段：带静态执行者（plain 或 dock）的 receive hook 编译为 EMIT_READY；无 `executor` 块的 dynamic 阶段由自身 receive hook 的 EMIT_READY 物化，并带 `HOOK_FLAG_DYNAMIC_EXECUTOR`（flags 位 32），运行期由 selector 在首信号前指派 supplierId。
+- 其余阶段：带静态执行者（`individual`/`organization`）的 receive hook 编译为 EMIT_READY；无 `executor` 块的 dynamic 阶段由自身 receive hook 的 EMIT_READY 物化，并带 `HOOK_FLAG_DYNAMIC_EXECUTOR`（flags 位 32），运行期由 selector 在首信号前指派 supplierId。
 - 既无出生信号又无 `receiveSignals` 的阶段编译为零 hook、永不可物化，`uvp-core analyze` 在编译期整体拒绝。
-- dock 阶段：receive hooks 带 `HOOK_FLAG_DOCK_EXECUTOR` 标记（flags 位 16），supplier 由订单级一次性选择写入；dock 阶段没有 order-trigger 钩子。
 
-hook flags 全集：`1 = ORDER_TRIGGER_MINT`、`4 = EMIT_READY`、`8 = ADMISSION`、`16 = DOCK_EXECUTOR`、`32 = DYNAMIC_EXECUTOR`。
+hook flags 全集：`1 = ORDER_TRIGGER_MINT`、`4 = EMIT_READY`、`8 = ADMISSION`、`32 = DYNAMIC_EXECUTOR`（协议内核不含 dock 专用位）。
 
 ## 运行与证明
 
@@ -78,7 +77,7 @@ receive hook evaluates
 
 ## 接受域
 
-- stage 字段闭集：`name`、`source`、`executor`、`selectedStages`、`sendSignals`、`receiveSignals`、`fileResources`、`fileWriters`。
-- 出生条目在本阶段 `sendSignals` 内且唯一；出生阶段使用静态 plain 执行者。
-- 同单事实连接只用 `receiveSignals` 的 `source::condition` 表达式；跨秩序协作使用独立 `kind: Dock` 文档 + 目标阶段 `executor.supplierType: dock`，见 [Dock 与 Binding](../state-machine/docking.md) 与 [Dock 协作](../apps/zhixu-as-executor.md)。
+- stage 字段闭集：`name`、`source`、`executor`、`selectedStages`、`sendSignals`、`receiveSignals`、`fileResources`、`fileWriteTargets`。
+- 出生条目在本阶段 `sendSignals` 内且唯一；出生阶段使用静态执行者（`individual`/`organization` 且 `supplierID` 非空）。
+- 同单事实连接只用 `receiveSignals` 的 `source::condition` 表达式；跨秩序协作使用独立外围 `kind: Dock` 文档与外围 `UVPDockController`（目标 Zhixu 对 Dock 零感知，不含 `supplierType: dock`），见 [Dock 与 Binding](../state-machine/docking.md) 与 [Dock 协作](../apps/zhixu-as-executor.md)。
 - 环节定义、字段级校验与两轨接受域以 `uvp-core` 语言正本与 `uvp-eth` 仓 `uvp-chain.md` 附录 B 为准。

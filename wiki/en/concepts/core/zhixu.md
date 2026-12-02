@@ -9,7 +9,7 @@ status: verified
 # Zhixu DSL
 
 > Prerequisite reading: [Core Concepts](../README.md)
-`Zhixu` is the pinyin for "order". In this repository, a Zhixu is the reusable coordination rulebook designed by a nucleus: it uses a DSL to declare one class of reusable production relations — which stages exist, which source causal chain each stage sits on, which signals it receives, which signals it emits, whether it carries a birth entry (`trigger: true` on a `sendSignals` entry), who the default executor is (a static plain executor, or a dock executor declared with `supplierType: dock` and selected at runtime), which stages may choose suppliers for other stages, which resources are required, and which static Docks the counterparty must declare for cross-order collaboration.
+`Zhixu` is the pinyin for "order". In this repository, a Zhixu is the reusable coordination rulebook designed by a nucleus: it uses a DSL to declare one class of reusable production relations — which stages exist, which source causal chain each stage sits on, which signals it receives, which signals it emits, whether it carries a birth entry (`trigger: true` on a `sendSignals` entry), who the default executor is (a static plain executor, or a dynamic stage omitting the `executor` block and assigned at runtime by a selector), which stages may choose suppliers for other stages, which resources are required, and how standalone peripheral `kind: Dock` documents bridge cross-order facts.
 
 The code entry point is `ZhixuDefinition` in `uvp-protocol/packages/compiler/src/types/index.ts`. An Order is one runtime instance of this rulebook after it has been compiled and registered. Field and semantic authority is the language-layer manual `uvp-core/docs/zhixu-dsl-grammar.md`; this page is only a conceptual entry point.
 
@@ -43,6 +43,7 @@ spec:
     - name: intake
       source: customer
       sendSignals: [{name: requested, trigger: true}, {name: str}, {name: cmp}, {name: err}]
+      selectedStages: [supplier_sourcing]
       executor:
         supplierType: organization
         supplierID: "{{ .intake_executor_uid }}"
@@ -51,11 +52,9 @@ spec:
       receiveSignals:
         SCOPE_READY: customer::intake.cmp
       sendSignals: [{name: str}, {name: cmp}, {name: err}]
-      executor:
-        supplierType: dock
 ```
 
-This example shows three things: `intake` declares `requested` as a birth signal — an empty-`orderId` submission that hits it creates the order and writes the first fact; `supplier_sourcing` waits for in-order facts through `receiveSignals`; and `supplier_sourcing` is a dock stage — its supplier is selected once at runtime, and the cross-order A→B emission conditions are declared by a separate `kind: Dock` document:
+This example shows three things: `intake` declares `requested` as a birth signal — an empty-`orderId` submission that hits it creates the order and writes the first fact; `supplier_sourcing` waits for in-order facts through `receiveSignals`; and `supplier_sourcing` omits the `executor` block, making it a dynamic stage assigned by `intake` via `selectedStages` at runtime (including assigning the peripheral `UVPDockController`). The protocol core contains no `supplierType: dock`, and cross-order A→B emission conditions are declared by a separate peripheral `kind: Dock` document:
 
 ```yaml
 apiVersion: uvp/v0
@@ -97,10 +96,10 @@ Dock declaration and runtime binding semantics are covered in [Executor](executo
 | `source` | The causal chain this stage's signals belong to (a Zhixu-local namespace that several stages may share); user roles are interpreted separately by Product/authorization. |
 | `sendSignals` | Outbound signal declarations; entries are objects `{name, validWhen?, trigger?}`: `name` is required and must be unique after normalization; `validWhen` is the emission admission declaration (a list of expressions, see [Signal](signal.md)); an entry marked `trigger: true` is a birth signal. |
 | `receiveSignals` | In-order hooks: channel name → Hook DSL expression, evaluated only in this order's context. |
-| `executor` | Executor declaration: plain (`individual`/`organization` + `supplierID`) or `supplierType: dock` (selected at runtime). |
+| `executor` | Executor declaration: plain (`individual`/`organization` + `supplierID`); omitting the `executor` block marks a dynamic stage (must be covered by another stage's `selectedStages`). The protocol core has no `supplierType: dock`. |
 | `selectedStages` | Which target stages this stage may choose/bind suppliers for. |
-| `fileResources` | Off-chain resource handles such as stage protocols, evidence requirements, or resource manifests. See [File Resources](file-resources.md). |
-| `fileWriters` | Cross-stage file-write allowlist: which stages may write this stage's file map (self is implicitly writable and never self-referenced). |
+| `fileResources` | Opaque non-empty valid JSON resource map (non-empty keys without leading/trailing whitespace, no `fileType` required; preserved verbatim by core). See [File Resources](file-resources.md). |
+| `fileWriteTargets` | Cross-stage file-write allowlist: which target stages this writer stage may write (self is implicitly writable and never self-referenced), compiled into `UVP_FILE_WRITER_BINDING_V1` leaves folded into `capabilitiesRoot`. |
 
 The compiler uses a stage's `name` directly as the `stageIdentifier`. For example, `supplier_sourcing` is hashed into the on-chain `stageId`.
 
@@ -127,43 +126,41 @@ receiveSignals:
   SCOPE_READY: customer::intake.cmp
 ```
 
-Cross-order collaboration has no Hook-DSL subscription form: the B side publishes a separate `kind: Dock` document declaring A→B emission conditions, the target stage declares `executor.supplierType: dock`, and after a binding is established on the attach stage, dock emission writes the B output as an in-order fact.
+Cross-order collaboration has no Hook-DSL subscription form: the target Zhixu is Dock-unaware; cross-order A→B emission conditions live in a standalone peripheral `kind: Dock` document, and `UVPDockController` (assigned to the target stage as an ordinary registered supplier and authorized via `bindLink`) submits regular signed signals to the target order.
 
 ## `selectedStages`
 
-`selectedStages` grants a stage the stage supplier patch capability over target stages. In a customs-closure loop, for example, the buyer's submission stage may designate a specific supplier for `complete`. The compiler turns this relation into a selector binding, and the contract checks the stage-to-target binding during a stage supplier patch.
+`selectedStages` grants a stage the stage supplier patch capability over target stages. For example, an upstream stage may designate a specific supplier for `complete`. The compiler turns this relation into a selector binding folded into `capabilitiesRoot`, and the contract checks the stage-to-target binding during a stage supplier patch.
 
 ```yaml
 selectedStages:
   - complete
 ```
 
-Only stages with a selector binding may change the corresponding target stage's supplier; the patch target must hit the Plan-committed supplier candidate set, and birth stages and dock stages do not use the general stage supplier patch.
+Only stages with a selector binding may change the corresponding target stage's supplier; candidate stages must target the Plan-committed candidate set (dynamic stages may assign any active SID), and birth stages do not use the general stage supplier patch.
 
 ## `executor`
 
-`executor` points at the default capability subject:
+`executor` points at the default capability subject (omitting the entire `executor` block marks a dynamic stage):
 
 | `supplierType` | Meaning |
 | --- | --- |
 | `individual` | Individual executor. |
 | `organization` | Organization, enterprise system, service provider, or team. |
-| `dock` | A dock executor carried by another Zhixu: the definition declares only the type, and the supplier identity is selected once by the order on the attach stage at runtime and then pinned. |
 
-`supplierID` applies only to `individual`/`organization` executors (required). With `supplierType: dock` there is no `supplierID`; the stage must declare its binding face through `receiveSignals`, and it enters neither plan-level supplier routes nor the candidate set. Selection and binding are covered in [Executor](executor.md).
+Whenever an `executor` block is present, `supplierID` is unconditionally required (on the chain track, a standard 36-character lowercase UUID SID issued by `UVPIdentityRegistry`). `supplierType: dock` has been removed from the protocol core; stages delegated to peripheral `UVPDockController` are modeled as ordinary dynamic or candidate stages, see [Executor](executor.md) and [Dock and Binding](../state-machine/docking.md).
 
-## `fileResources` and `fileWriters`
+## `fileResources` and `fileWriteTargets`
 
-`fileResources` record stage protocols, evidence requirements, acceptance criteria, or resource references. A stage can point to off-chain protocol files or object-storage resources; `fileType` only has to be a non-empty string and its value domain is open (application-defined; the core does not interpret it), see [File Resources](file-resources.md):
+Both `fileResources` and `executor.selectableResource` are opaque non-empty valid JSON resource maps (non-empty keys without leading/trailing whitespace; neither object shape nor `fileType` is required; preserved verbatim by core without reading, interpreting, or hashing), see [File Resources](file-resources.md):
 
 ```yaml
 fileResources:
   sourcing_contract:
-    fileType: app_protocol_ref
     locator: "https://example.com/protocols/supplier-sourcing-v1.json"
 ```
 
-These business files never go on chain. On chain only opaque `{key, payload}` and `StageFileWritten` events are recorded; runtime writes are carried by `UVPFileResourceModule` (`StageFile{key, payload}`, same key overwrites), authorized through the `fileWriters` allowlist.
+These business files never go on chain. On chain, `UVPStateMachine` directly stores opaque `StageFile{key, payload}` entries (same key overwrites) and emits `StageFileWritten`, with cross-stage write authority governed by the writer stage's `fileWriteTargets` allowlist (folded into `capabilitiesRoot`).
 
 ## Difference Between Zhixu, Plan, and Order
 

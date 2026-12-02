@@ -51,7 +51,7 @@ buyer_commit:
 
 `sendSignals` 条目可以声明 `validWhen`（发射适格表达式）。声明了它的 signal 在**外部提交**到达时先过一道判定：引擎对提交前已成立的事实（不含本次提交本身）求值这条表达式，整棵表达式就绪才准入，否则以类型化错误拒绝——链上整笔 revert `SignalAdmissionRejected`，事实流不落任何行。声明形态是表达式列表（`[]string`：每项完整的 `{source}::{condition}`、全体项 header source 一致；编译期折叠为一棵 AND）。不声明 `validWhen` 的 signal 无条件准入；已落库事实的重复提交按 first-win 幂等吸收，不看适格。
 
-适格面的边界按事实来源分：外部提交在写入前按 pre-state 求值；引擎内部派生信号写入（`*FromModule` 族）位于该卡点之下；dock 输出发射在写入时按 B 侧 `validWhen` 复核（窗口未满足时跳过该 output，不记录失败态）。表达式语言、编译期约束与求值语义的权威在语言层正本（`uvp-core/docs/zhixu-dsl-grammar.md` §5.6 发射适格位）。
+适格面的边界按事实来源分：外部提交在写入前按 pre-state 求值；外围 `UVPDockController` 在 `reconcile`/`reconcileOutput` 推进时先读 `UVPStateMachine.signalAdmissionVerdict` 复核 B 侧 `validWhen`（未满足时发 `DockOutputDeferred`、不记录失败态），满足后再作为常规 assigned supplier account 通过 `UVPStateMachine.submitSignal` 提交。表达式语言、编译期约束与求值语义的权威在语言层正本（`uvp-core/docs/zhixu-dsl-grammar.md` §5.6 发射适格位）。
 
 ## 出生信号与首事实
 
@@ -140,7 +140,7 @@ Product API 可以把某个任务显示给某个参与方，但最终能否提�
 planId + orderId + signalKey + submitter
 ```
 
-发信权来自 source 阶段的 assigned supplier account：合约按 `stage -> supplierId`（计划 default → 订单级 stage supplier patch → dock 一次性选择）解析 effective supplier，再经 `UVPIdentityRegistry.accountOf(supplierId)` 得到账户，并要求 SID `active`。派生信号模块另有一条内部写入面（relation=0 的本单自产事实由 from 阶段当前 assigned supplier 触发）。即使 UI 显示了按钮，没有有效发信权仍会被拒绝。
+发信权来自 source 阶段的 assigned supplier account：合约按 `stage -> supplierId`（计划 default → 订单级 `UVPStagePatchModule` 阶段指派/移交）解析 effective supplier，再经 `UVPIdentityRegistry.accountOf(supplierId)` 得到账户，并要求 SID `active`。没有额外的内部模块写旁路（外围 `UVPDockController` 也必须作为已注册的普通供应商被指派到目标阶段并通过 `submitSignal` 提交）。即使 UI 显示了按钮，没有有效发信权仍会被拒绝。
 
 ## Signal 的协议边界
 

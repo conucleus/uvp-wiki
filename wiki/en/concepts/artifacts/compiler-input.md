@@ -22,12 +22,12 @@ The compiler input is `ZhixuDefinition`; cross-order collaboration has a separat
 | `stages[].source` | Input to hook source and `sourceId`. |
 | `stages[].sendSignals` | Outbound signal declarations (entries are objects `{name, validWhen?}`, with `trigger: true` marking birth signals: capability list + birth set + emission-admission artifacts). |
 | `stages[].receiveSignals` | Generates receive hooks. |
-| `stages[].executor` | Executor route, reachability, and dock-executor marking. |
+| `stages[].executor` | Executor route and reachability (`individual`/`organization` + `supplierID`; omitting `executor` marks a dynamic stage). The protocol core has no `supplierType: dock`. |
 | `stages[].selectedStages` | Selector binding and executor closure. |
-| `stages[].fileResources` | Static resource handles and stage route metadata. |
-| `stages[].fileWriters` | Cross-stage file-write allowlist, compiled into `StageFileWriter[]` and committed by the PlanCommit `fileWritersHash` (it produces no capability leaf). |
+| `stages[].fileResources` | Opaque non-empty valid JSON resource map (non-empty keys without leading/trailing whitespace, no `fileType` required; preserved verbatim by core without parsing or hashing) and stage route metadata. |
+| `stages[].fileWriteTargets` | Cross-stage file-write allowlist (writer stage declares which target stages it may write; self is implicit), compiled into `UVP_FILE_WRITER_BINDING_V1` leaves folded into `capabilitiesRoot`. |
 
-The `Dock` document (`spec.from{zhixu,source}` / `spec.to{zhixu,stage}` / `spec.signalMap`) is compiled separately by `uvp-core analyzeDock` into `uvp.dock.v1`: `from.zhixu`/`to.zhixu` must be content-derived uids of published definitions, `to.stage` must be carried with `executor.supplierType: dock`, and `signalMap` atoms must land on `sendSignals` of stages under `from.source`.
+The `Dock` document (`spec.from{zhixu,source}` / `spec.to{zhixu,stage}` / `spec.signalMap`) is compiled separately by `uvp-core analyzeDock` into `uvp.dock.v1`: `from.zhixu`/`to.zhixu` must be content-derived uids of published definitions, `to.stage` cannot be a birth stage of the target Zhixu (the target Zhixu is Dock-unaware with no `supplierType: dock`), and `signalMap` atoms must land on `sendSignals` of stages under `from.source`.
 
 ## Compiler Request Surface
 
@@ -41,20 +41,19 @@ Definition-level and chain-track acceptance domains reject these shapes before h
 
 - Missing required `metadata`, `spec`, `stages`, or stage fields.
 - Duplicate stage names within a Zhixu.
-- `selectedStages` pointing to a stage that does not exist; executor closure not reachable from a static executor or selector anchor.
-- `sendSignals[].trigger` entries that do not belong to the stage's `sendSignals`, duplicates within the stage, or a birth stage whose executor is not a static plain executor (`individual`/`organization` + `supplierID`, not dock).
+- `selectedStages` pointing to a stage that does not exist; a dynamic stage not reachable via `selectedStages` from a static executor.
+- `sendSignals[].trigger` entries that do not belong to the stage's `sendSignals`, duplicates within the stage, or a birth stage whose executor is not a static plain executor (`individual`/`organization` + `supplierID`).
 - Birth signals declaring conflicting admission shapes (invalid expressions, non-existent references, inconsistent `validWhen` list header sources, nested delays, no-anchor delays, and so on).
-- A dock stage without a `receiveSignals` binding face, or plan-level executor routes/candidates pointing at a dock stage.
 - The stage materialization gate: a stage with neither birth signals nor `receiveSignals` compiles to zero hooks and is rejected overall on the chain target.
 - Deduplicated dependency keys over the limit (>1024), or per-key hook fan-out over the limit (one signalKey with more than 16 hooks).
-- `fileWriters` referencing non-existent stages or being self-inconsistent (duplicates, self-reference).
-- Dock documents: from/to unpublished, `to.stage` not a dock stage, output not in `sendSignals`, `signalMap` expressions with out-of-scope atoms or an empty set, and so on.
+- `fileResources`/`selectableResource` keys that are empty or have leading/trailing whitespace, or values that are empty/invalid JSON; `fileWriteTargets` referencing non-existent stages, duplicates, or self-reference.
+- Dock documents: from/to unpublished, `to.stage` is a birth stage of the target Zhixu, output not in `sendSignals`, `signalMap` expressions with out-of-scope atoms or an empty set, and so on.
 
 These errors must surface at compile time, not at contract registration or order execution time.
 
 ## How the Source Definition Enters Hashing
 
-The on-chain runtime `planHash` covers the four-tuple `hooksHash`, `capabilitiesRoot`, `supplierBindingsRoot`, and `fileWritersHash` (see [Canonical Hash](canonical-hashes.md)) — the canonicalized source Zhixu is not among them. A source-definition change that affects protocol semantics changes the hooks, capability tables, supplier bindings, or file-writer allowlist, and therefore changes the `planHash`. The whole `OnchainHookPlanArtifact` additionally has a canonical payload hash (pinning the source definition snapshot via `sourcePlanHash`) used only for artifact provenance and fixture pinning; it does not act as the on-chain `planHash`. The compiled artifact should not be handwritten JSON; it must be reproducibly generated from the source definition by script.
+The on-chain runtime `planHash` covers the three-tuple `hooksHash`, `capabilitiesRoot`, and `supplierBindingsRoot` (see [Canonical Hash](canonical-hashes.md); signal capability, selector binding, and `fileWriteTargets`-derived file-writer binding leaves are all folded into `capabilitiesRoot`) — the canonicalized source Zhixu is not among them. A source-definition change that affects protocol semantics changes the hooks, capability tree, or supplier bindings, and therefore changes the `planHash`. The whole `OnchainHookPlanArtifact` additionally has a canonical payload hash (pinning the source definition snapshot via `sourcePlanHash`) used only for artifact provenance and fixture pinning; it does not act as the on-chain `planHash`. The compiled artifact should not be handwritten JSON; it must be reproducibly generated from the source definition by script.
 
 The field list follows `uvp-protocol/packages/compiler/src/types` and the language-layer manual `uvp-core/docs/zhixu-dsl-grammar.md`.
 

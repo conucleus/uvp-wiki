@@ -32,7 +32,7 @@ stage supplier patch 至少受这些条件约束：
 - patch nonce 必须递增。
 - target supplierId 不能为零，且该 SID 必须 `active`。
 - `previousSupplierId == 0` 是 assign（只在目标 stage 首个信号之前）；非零是 handoff（只在首信号之后，且需原 assigned supplier account 对同一 digest 的签名；在 `UVPIdentityRegistry` 中撤销 supplier 为终态，会阻止后续 handoff）。
-- fixed 阶段 patch 恒拒；candidate 阶段必须命中 Plan `supplierBindingsRoot` 的 kind=1 candidate 叶（`candidateProof`）；dynamic 阶段免 proof、可指派任意 active SID；birth/dock 阶段 patch 恒拒。
+- fixed 阶段 patch 恒拒；candidate 阶段必须命中 Plan `supplierBindingsRoot` 的 kind=1 candidate 叶（`candidateProof`）；dynamic 阶段免 proof、可指派任意 active SID（包括自注册为供应商的外围 `UVPDockController`）；birth 阶段 patch 恒拒。
 - patch 只改 `stage -> supplierId`，不写任何授权集；已经写入的 Signal 保持原样，历史 `SignalSubmitted` 保留原 submitter。
 
 这是一种受 Plan 限定的 supplier 指派，而不是给 supplier 任意写 Signal 的通配权限。选择者能改变“谁承接”，但不能扩大 Zhixu 已声明的“这个 stage 能发什么”。selector binding 是 Plan 发布时冻结的公共接口约束，patch 只能消费它而不能绕过或改写；公共接口边界见 [协议边界](../protocol-boundaries.md)。
@@ -41,15 +41,14 @@ stage supplier patch 至少受这些条件约束：
 
 | 代码 | 说明 |
 | --- | --- |
-| `UVPStagePatchModule.sol` | `applyStageSupplierPatch`、`applyStageSupplierPatchFor`、patch digest、assign/handoff 与 candidate 校验（EIP-712 域 `stageSupplierPatch` 1）。 |
-| `UVPStateMachine.sol` | `activateStageSupplierFromModule`、effective supplier 解析和后续 signal 检查。 |
-| `UVPPlanMetadataModule.sol` | 保存 `capabilitiesRoot`，验证 `bindingProof`。 |
+| `UVPStagePatchModule.sol` | `applyStageSupplierPatch`、`applyStageSupplierPatchFor`、patch digest、assign/handoff 与 candidate 校验（EIP-712 域 `UVPStagePatchModule` `1`）。 |
+| `UVPStateMachine.sol` | 直接保存 `capabilitiesRoot` 并提供 `verifyStageSelectorBinding`、`activateStageSupplierFromModule`、effective supplier 解析和后续 signal 检查。 |
 | `protocol-bindings/src/index.ts` | stage supplier patch typed data、call builder、signer recovery。 |
-| `uvp-chain-services/service/src/stage-patches/` | 链读投影。 |
+| `uvp-chain-services/service/src/` | 链上只读投影。 |
 
-## Dock Supplier：一次性选择路径
+## 外围 Dock 控制器委派
 
-dock 阶段的 supplier 不走通用 stage supplier patch，而由 `UVPStagePatchModule.selectStageDockSupplier` 一次性选定：事件 `StageDockSupplierSelected` 记录 targetStageId、dockId、supplierId 与 patchNonce；同 dkid + supplier 的重放幂等吸收，换选由 `StageDockSupplierAlreadySelected` 拒绝，后续通用 patch 由 `StageSupplierPatchForbiddenOnDockStage` 拒绝。详见 [Dock 与 Binding](docking.md)。
+协议内核无 dock 专用 patch 入口；若目标阶段需要由外围 `UVPDockController` 承接，按普通 dynamic/候选阶段经 `applyStageSupplierPatch` 将 `supplierId` 指派为 `controllerSupplierId`（或静态默认指派），再在 `UVPDockController` 上经 `bindLink` 建立单向 `DockLink`。详见 [Dock 与 Binding](docking.md)。
 
 ## 边界
 

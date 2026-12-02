@@ -9,11 +9,11 @@ status: verified
 # File Resources
 
 > Prerequisite reading: [Core Concepts](../README.md)
-`fileResources` are stage resource declarations. They describe which off-chain objects, protocol files, evidence templates, acceptance criteria, or resource manifests a stage needs to reference. On the DSL side they are static declarations; runtime writes to a stage's file map for one order are order-level facts carried by the file module. On-chain facts come from authorized signals, opaque payloads, and events; file plaintext stays off-chain.
+`fileResources` are stage resource declarations. They describe which off-chain objects, protocol files, evidence templates, acceptance criteria, or resource manifests a stage needs to reference. On the DSL side they are static declarations; runtime writes to a stage's file map for one order are order-level facts stored directly on `UVPStateMachine`. On-chain facts come from authorized signals, opaque payloads, and events; file plaintext stays off-chain.
 
 ## Who Uses It
 
-Nuclei declare fileResources on stages; Store/Product API use them to present protocol and evidence requirements; Order App and uvp-client translate them into upload and validation flows; operators and assigned suppliers use the same opaque payload model during order-level file writes.
+Nuclei declare `fileResources` on stages; Store/Product API use them to present protocol and evidence requirements; Order App and uvp-client translate them into upload and validation flows; operators and assigned suppliers use the same opaque payload model during order-level file writes.
 
 ## What It Produces
 
@@ -23,48 +23,33 @@ Static declarations enter the compiled artifact's stage route metadata, so read 
 
 Whether resources satisfy requirements is finally decided by authorized signals and proof, not by the files themselves; only opaque `{key, payload}` and write events are stored on chain, and plaintext always stays off-chain.
 
-The current compiler's TS shell defines it as a loose handle:
+## Static Declaration Boundary (Opaque JSON)
 
-```ts
-interface FileResourceLike {
-  readonly fileType: string;
-  readonly [key: string]: unknown;
-}
-```
+`fileResources` and `executor.selectableResource` share one opaque-JSON boundary across the shared core and compiler (see the canonical manual `uvp-core/docs/zhixu-dsl-grammar.md` §4.1):
 
-`fileType` only has to be a non-empty string, and its **value domain is open**: neither uvp-core nor the chain-track TS compiler dispatches on type or maintains a closed set, and the entry's remaining keys are application-defined opaque payload preserved verbatim. `fileResources`' first responsibility is "an application-interpretable resource reference"; the storage backend and file type are decided by the application layer.
+- Keys in `fileResources.<key>` (and `executor.selectableResource.<key>`) must be non-empty without leading or trailing whitespace;
+- Entry values may be **any non-empty valid JSON** (neither object shape nor a `fileType` field is required);
+- `uvp-core` and the chain-track TS compiler preserve entries verbatim without reading, interpreting, validating application fields, dispatching on type, or hashing them; storage backends and payload shapes are decided entirely by the application layer.
 
-## Resource Declarations
+## Resource Declaration Example
 
-A stage can use `fileResources` to point to off-chain protocol files, evidence templates, or object-storage resources, with application-defined verification info attached:
+A stage can use `fileResources` to point to off-chain protocol files, evidence templates, or object-storage resources with application-defined payload fields:
 
 ```yaml
 fileResources:
   stage_protocol:
-    fileType: app_protocol_ref
     locator: "https://example.com/protocols/payment-settlement-v1.json"
   evidence_bucket:
-    fileType: app_object_ref
     bucket: "evidence-bucket"
     region: "ap-guangzhou"
     objectKey: "protocols/payment-settlement-v1.json"
 ```
 
-These keys are interpreted by the application: Store, Product API, uvp-client, or an adapter can display the protocol, compute hashes, surface evidence requirements, and check acceptance rules. The chain stores opaque payloads and stage file write events.
-
-## What fileType Means
-
-`fileType` is an application-defined handle type whose only protocol constraint is a non-empty string:
-
-| Value | Meaning |
-| --- | --- |
-| Any non-empty string | Interpreted by the application layer; the core does not read it, does not validate type-specific fields, and does not dispatch on type. |
-
-There is no protocol built-in `local` / `http` / `txcloud` / `plain_text` closed set; those are local conventions of some applications or cloud-side resolvers, not the DSL acceptance domain. Contracts, invoices, logistics documents, photos, reports, and vehicle-condition evidence should never go on chain in plaintext; when a verifiable reference is needed, express it as an opaque payload plus a content hash, or keep only hashes and metadata URIs on chain.
+These keys and values are interpreted by the application: Store, Product API, uvp-client, or an adapter can display the protocol, compute hashes, surface evidence requirements, and check acceptance rules. There is no protocol-defined `fileType` field or built-in `local` / `http` / `txcloud` / `plain_text` closed set; contracts, invoices, logistics documents, photos, or reports should never go on chain in plaintext — use opaque payloads with content hashes or metadata URIs when a verifiable reference is needed.
 
 ## Stage File Map
 
-The runtime file map is an order-level fact owned by `UVPFileResourceModule` (the `UVPStateMachine` only routes through the `fileResourceModule()` directory, and the module trusts `msg.sender == stateMachine` as its only trust gate). Each stage's map is:
+The runtime file map is an order-level fact stored directly on `UVPStateMachine` (written via the `UVPSignalSubmission` linked library), with the read-only view `UVPStateMachine.getStageFile(planId, orderId, targetStageId, key)`. Each stage's map is:
 
 ```text
 key -> payload
@@ -75,7 +60,7 @@ key -> payload
 - Re-writing the same key overwrites it; each key has exactly one current payload, with no per-key version history and no operation state machine.
 - A write is atomic as a whole: if any file entry fails, the whole call rolls back.
 
-Write authority comes from the stage-level `fileWriters` allowlist (the target stage declares which stages may write its files; the stage itself is implicitly writable and never self-referenced), and the write reuses the target/writer stages' currently assigned supplier accounts; see [Stage File Map](../state-machine/file-patch.md). File writes travel through direct `submitSignal`'s `files: StageFile[]`; a pure file write uses `signalId == 0`, is not a business signal, does not increment business signal counts, does not evaluate hooks, does not run admission, and is not subject to the stage supplier patch "target stage already has a signal" timing gate.
+Write authority comes from the writer stage's `fileWriteTargets` allowlist (the writer stage declares which target stages it may write; the stage itself is implicitly writable and never self-referenced), compiled into `UVP_FILE_WRITER_BINDING_V1` leaves folded into `capabilitiesRoot`, and reuses the target/writer stages' currently assigned supplier accounts; see [Stage File Map](../state-machine/file-patch.md). File writes travel through `submitSignal`'s `files: StageFile[]`; a pure file write uses `signalId == 0` (requiring a non-zero `targetStageId` and deduplicated by `(planId, orderId, submitter, idempotencyKey)`), is not a business signal, does not increment business signal counts, does not evaluate hooks, does not run admission, and is not subject to the stage supplier patch "target stage already has a signal" timing gate.
 
 ## Store and Product Display Boundary
 

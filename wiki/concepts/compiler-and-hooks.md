@@ -27,7 +27,7 @@ Hook Core 的输出仍然是平台中立语义，不含 Solidity ABI。
 `uvp-protocol/packages/compiler` 负责：
 
 - 加载 YAML/JSON Zhixu。
-- 校验 stage、`receiveSignals`、`sendSignals[].trigger` 条目与静态 executor 约束、`selectedStages`、executor reachability 与 `fileWriters` 引用。
+- 校验 stage、`receiveSignals`、`sendSignals[].trigger` 条目与静态 executor 约束、`selectedStages`、executor reachability 与 `fileWriteTargets` 引用。
 - 调用 uvp-core 的 analyze wire `uvp.zhixuAnalysis.v1`，按每 stage 规范化的出生信号名合成出生钩子并生成 `OnchainHookPlanArtifact`（含派生的 `triggers[]` 枚举）；独立 `kind: Dock` 文档走 `analyzeDock` 出 `uvp.dock.v1`。
 - 生成 Solidity `commitPlan`/`finalizePlan` 参数。
 - 计算 `planId`、`planHash`、hook/stage/source/signal/dependency/route id。
@@ -54,8 +54,8 @@ Compiler 的确定性保证各方得到同一个 plan hash。合约注册 compac
 以下都是 compile 期规则，不是运行时规则；运行时求值见 [Hook 求值](state-machine/evaluation.md)。
 
 - `receiveSignals` 的 key 是本 stage 的 receive hook 名称，value 是该 hook 的规范化表达式；`sendSignals` 中 `trigger: true` 的出生信号由 analyze 规范化后合成 order-trigger hook。
-- Hook 的订单入口由 `orderTriggerKind` 明确表达（闭集 `none`/`trigger`）；Ready 事件是否对外发出由独立的 `emitReady` 布尔值表达；dock 阶段以 `HOOK_FLAG_DOCK_EXECUTOR` 标记区分。
+- Hook 的订单入口由 `orderTriggerKind` 明确表达（闭集 `none`/`trigger`）；Ready 事件是否对外发出由独立的 `emitReady` 布尔值表达；dynamic 阶段以 `HOOK_FLAG_DYNAMIC_EXECUTOR`（位 32）标记区分。
 - 每条出生信号合成一条 order-trigger hook（单条 `SIGNAL` 指令、`emitReady=true`，注册位置位 `ORDER_TRIGGER_MINT`）；一个 stage/plan 可有多条出生信号，出生时用 `triggerHookId` + `triggerStageId` 显式选择。
-- `supplierType: dock` 的阶段由另一条秩序承接：B 侧发布独立 `kind: Dock` 文档（`spec.from` / `spec.to` / `spec.signalMap`），`signalMap` 值是 Hook DSL 发射适格表达式、header source 固定为 `spec.from.source`；该文档由 `analyzeDock` 编出 `uvp.dock.v1`。挂接 stage 只声明 `supplierType: dock`（B 侧无需 `supplierID`），执行者在订单上经 `selectStageDockSupplier` 一次性选定，binding 由 `dock_link` 文件项与 `pokeDockBinding` 的 A/B 时间窗发射承载。
+- 跨秩序协作由双轨共享的外围控制器规格 `kind: Dock`（`spec.from` / `spec.to` / `spec.signalMap`）承载：协议内核不包含 `supplierType: dock` 或内核态 `dock_link`，目标 Zhixu 对 Dock 零感知；`signalMap` 值是 Hook DSL 发射适格表达式、header source 固定为 `spec.from.source`，由 `analyzeDock` 编出 `uvp.dock.v1`，链上由独立外围控制器 `UVPDockController`（自注册为普通供应商，经 `bindLink` 绑定单向 `DockLink` 后由 `reconcile` 推进）以常规 assigned supplier account 提交 B 侧信号。
 - Hook 表达式按单调存在逻辑求值：`A` 表示 signal 已出现，`~A` 表示 signal 尚未出现；signal 出现后不会消失。
 - Hook 表达式必须有正向锚点；纯缺席条件不能成为可推进 hook。

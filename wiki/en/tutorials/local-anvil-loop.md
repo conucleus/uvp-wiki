@@ -14,7 +14,7 @@ This tutorial verifies the smallest on-chain semantic loop:
 ```text
 Zhixu -> HookPlan -> OnchainHookPlan -> commitPlan+finalizePlan / submitSignal(orderId=0)
   -> submitSignal/pokeTimer -> HookReady/HookStatusChanged
-  -> statemachine chain replay oracle
+  -> hook-core chain replay oracle (replayChainEvents / compareChainEvents)
 ```
 
 ## Prerequisites
@@ -37,7 +37,7 @@ Deploy from another terminal:
 pnpm deploy:local
 ```
 
-This entry accepts loopback RPCs only. It deploys the current State Machine, frozen modules, Deployment Registry, and Identity Registry, then writes the address manifest.
+This entry accepts loopback RPCs only. It deploys the 5 frozen core contracts (`UVPStateMachine` with linked libraries `UVPPlanRegistration` and `UVPSignalSubmission`, plus the 2 frozen external module slots `UVPStagePatchModule` and `UVPIdentityRegistry`) and standalone peripheral contracts (`UVPDockController`, `UVPStageTagAnchor`, `UVPComplianceAnchor`), then writes the address manifest.
 
 ## Happy Path Self Update
 
@@ -48,14 +48,14 @@ uvp-deploy/qa/scripts/bootstrap-local-anvil.sh --self-update
 The script will:
 
 1. Start or connect to local Anvil.
-2. Build the workspace and contracts.
-3. Deploy `UVPDeploymentRegistry`, `UVPIdentityRegistry`, `UVPStateMachine`, and the seven modules (stage patch, derived signal, dock registry, plan metadata, order link, lens, file resource); then freeze the modules.
+2. Build the workspace and all contract packages (`uvp-contracts`, `uvp-dock`, `uvp-periphery`).
+3. Deploy the 5 frozen core contracts — `UVPStateMachine` (linked with `UVPPlanRegistration` and `UVPSignalSubmission`), `UVPStagePatchModule`, and `UVPIdentityRegistry` — freeze the 2 external module slots, and deploy the standalone peripheral contracts (`UVPDockController`, `UVPStageTagAnchor`, `UVPComplianceAnchor`).
 4. Compile the UVP update Zhixu YAML, targeting `platform.type=blockchain`, `platform.provider=eth`, and `platform.network=base`.
 5. Publish the current Plan with the publisher's signature.
-6. Create an Order from creator-signed trigger typed data and write signal submitter authorizations.
+6. Sign `UVPStateMachineSignalSubmission` from the birth stage's assigned active supplier account (registered as `active` in `UVPIdentityRegistry`) with empty `orderId` to birth an Order.
 7. Submit on-chain Signals.
 8. Run replay-oracle checks for `HookReady`, `HookStatusChanged`, and `TimerPoked`.
-9. In `--self-update` mode, deploy the next State Machine and frozen modules, record deployment cutover, and verify that the old Order remains bound to its original Plan.
+9. In `--self-update` mode, deploy the next `UVPStateMachine` and frozen modules, record the new deployment entry, and verify that the old Order remains bound to its original Plan.
 
 ## Failure Branch
 
@@ -99,22 +99,16 @@ uvp-deploy/qa/scripts/bootstrap-local-anvil.sh
 
 It deploys the current contracts and frozen modules, compiles and publishes the Plan, creates an Order from the birth stage's assigned supplier account, submits scenario signals, and cross-checks chain events against replay results.
 
-Then configure Chain Services to use the generated address manifest:
+Then configure Chain Services to use the generated address manifest and Postgres (see [Run Services and Frontends](../how-to/run-services-and-apps.md)):
 
 ```bash
-UVP_ADDRESS_MANIFEST=uvp-deploy/deploy/addresses/anvil.local.json \
+cd uvp-chain-services/service
+UVP_ADDRESS_MANIFEST=../../uvp-deploy/deploy/addresses/anvil.local.json \
 UVP_RPC_URL=http://127.0.0.1:8545 \
-pnpm --filter @uvp-eth/chain-services dev:api
+CHAIN_SERVICES_MIGRATIONS_AUTO_RUN=true \
+./scripts/with-postgres.sh --env CHAIN_SERVICES_DATABASE_URL -- pnpm dev:api
 ```
 
-Start the Order App:
+User-facing Order App and product frontends live in separate application repositories outside `uvp-eth`; point their chain configuration at this local RPC, the contract addresses in the manifest, and the local `chain-services` `/chain/*` read surface.
 
-```bash
-VITE_UVP_STATE_MACHINE=<address from uvp-deploy/deploy/addresses/anvil.local.json> \
-VITE_CHAIN_ID=31337 \
-VITE_RPC_URL=http://127.0.0.1:8545 \
-VITE_UVP_FROM_BLOCK=0 \
-pnpm --filter @uvp-eth/order-app dev
-```
-
-The Product API's Orders, Tasks, Plan publications, and proofs come from on-chain projections; Store supplier capabilities and matching profiles remain off-chain data. These boundaries are formally stated in [Protocol Boundaries](../concepts/protocol-boundaries.md).
+Chain-read projections for Orders, Plans, Docks, Suppliers, and identity state come entirely from on-chain events; Store supplier capabilities and matching profiles remain off-chain data. These boundaries are formally stated in [Protocol Boundaries](../concepts/protocol-boundaries.md).

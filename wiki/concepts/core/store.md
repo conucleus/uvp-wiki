@@ -36,7 +36,7 @@ Store 的权威是组织权威和平台 workflow 权威。它可以说：
 - plan 已经链上 published。
 - order 已经注册。
 - signal 已经提交。
-- supplier 的 subject/account binding 已登记。
+- supplier 的 SID 已在 `UVPIdentityRegistry` 注册且状态为 `active`。
 - 某个 Zhixu 已通过材料审核（publication）。
 - 某个 executor 已经成为 active executor。
 

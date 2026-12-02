@@ -21,7 +21,7 @@ A successful submission writes an immutable signal record and emits `SignalSubmi
 
 ## Where Authority Comes From
 
-A signal's validity is decided by the contract's submission-authority check: the contract resolves the source stage's effective assigned supplier (plan default -> per-order stage supplier patch -> one-time dock selection), maps it through `UVPIdentityRegistry.accountOf(supplierId)`, and requires the SID to be `active`. Only hashes go on chain, and business meaning is interpreted by the Zhixu, stage protocol, and Product DTO. `orderId` is not a global primary key; every read must retain its `planId`.
+A signal's validity is decided by the contract's submission-authority check: the contract resolves the source stage's effective assigned supplier (plan default -> per-order `UVPStagePatchModule` assignment/handoff), maps it through `UVPIdentityRegistry.accountOf(supplierId)`, and requires the SID to be `active`. Only hashes go on chain, and business meaning is interpreted by the Zhixu, stage protocol, and Product DTO. `orderId` is not a global primary key; every read must retain its `planId`.
 
 ## Where Signals Sit in the DSL
 
@@ -51,7 +51,7 @@ The meaning: once the commercial offer completes, the buyer commitment stage is 
 
 A `sendSignals` entry may declare `validWhen`, an emission admission expression. When an externally submitted signal carrying such a declaration arrives, the engine first evaluates the expression against the facts already committed on the order (excluding the submission itself): the whole expression must be ready for the emission to be admitted, otherwise it is rejected with a typed error — on chain the entire transaction reverts with `SignalAdmissionRejected`, and nothing is written to the fact stream. The declaration form is a list of expressions (`[]string`: each item a complete `{source}::{condition}`, all items sharing one header source; folded into a single AND tree at compile time). Signals without `validWhen` are admitted unconditionally; duplicate submissions of an already-recorded fact are absorbed first-win without re-screening.
 
-The admission face is scoped by fact origin: external submissions are evaluated against the pre-state before writing; engine-internal derived-signal writes (`*FromModule` family) stay below this chokepoint; dock output emission re-checks the B-side `validWhen` at write time (an unsatisfied window skips that output without recording a failure). The expression language, compile-time constraints, and evaluation semantics are owned by the single canonical grammar manual (`uvp-core/docs/zhixu-dsl-grammar.md` §5.6 emission-admission position).
+The admission face is scoped by fact origin: external submissions are evaluated against the pre-state before writing; peripheral `UVPDockController` re-checks the B-side `validWhen` via `UVPStateMachine.signalAdmissionVerdict` during `reconcile`/`reconcileOutput` (emitting `DockOutputDeferred` without recording a failure when deferred) and submits through `UVPStateMachine.submitSignal` as an ordinary assigned supplier account when ready. The expression language, compile-time constraints, and evaluation semantics are owned by the single canonical grammar manual (`uvp-core/docs/zhixu-dsl-grammar.md` §5.6 emission-admission position).
 
 ## Birth Signals and the First Fact
 
@@ -140,7 +140,7 @@ Product API may show a task to some participant, but whether submission succeeds
 planId + orderId + signalKey + submitter
 ```
 
-Submission authority comes from the source stage's assigned supplier account: the contract resolves `stage -> supplierId` (plan default -> per-order stage supplier patch -> one-time dock selection), maps it through `UVPIdentityRegistry.accountOf(supplierId)`, and requires the SID to be `active`. The derived-signal module has a separate internal write face (relation=0 facts produced by the from stage's current assigned supplier). See [EIP-712 and Relayer](../trust/eip712-relayer.md). Both paths are checked by the contract; even if the UI shows a button, submission without valid authority will be rejected.
+Submission authority comes from the source stage's assigned supplier account: the contract resolves `stage -> supplierId` (plan default -> per-order `UVPStagePatchModule` assignment/handoff), maps it through `UVPIdentityRegistry.accountOf(supplierId)`, and requires the SID to be `active`. There is no separate internal module write bypass (peripheral `UVPDockController` must likewise be assigned as an ordinary registered supplier and submit via `submitSignal`). See [EIP-712 and Relayer](../trust/eip712-relayer.md). Even if the UI shows a button, submission without valid authority will be rejected.
 
 ## The Protocol Boundary of Signals
 

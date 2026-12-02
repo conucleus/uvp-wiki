@@ -32,7 +32,7 @@ A stage supplier patch is constrained by at least these checks:
 - The patch nonce must increase.
 - The target supplierId cannot be zero, and the SID must be `active`.
 - `previousSupplierId == 0` is an assign (only before the target stage's first signal); a non-zero value is a handoff (only after the first signal, and it requires the previous assigned supplier account's signature over the same digest; revoking a supplier in `UVPIdentityRegistry` is terminal and prevents further handoff).
-- Fixed stages always reject a patch; candidate stages must hit the Plan's kind=1 candidate leaf in `supplierBindingsRoot` (`candidateProof`); dynamic stages need no proof and may assign any active SID; birth/dock stages always reject a patch.
+- Fixed stages always reject a patch; candidate stages must hit the Plan's kind=1 candidate leaf in `supplierBindingsRoot` (`candidateProof`); dynamic stages need no proof and may assign any active SID (including the peripheral `UVPDockController` registered as a supplier); birth stages always reject a patch.
 - The patch only changes `stage -> supplierId` and writes no authorization set; already-written Signals stay as recorded, and historical `SignalSubmitted` keeps its original submitter.
 
 This is a Plan-bounded supplier assignment, not wildcard Signal-writing authority for the supplier. The selector may change who carries the stage, but cannot expand what the Zhixu has declared that this stage may emit. The selector binding is a public-interface constraint frozen when the Plan is published; patches can only consume it, never bypass or rewrite it. For the public-interface boundary, see [Protocol Boundaries](../protocol-boundaries.md).
@@ -41,15 +41,14 @@ This is a Plan-bounded supplier assignment, not wildcard Signal-writing authorit
 
 | Code | Meaning |
 | --- | --- |
-| `UVPStagePatchModule.sol` | `applyStageSupplierPatch`, `applyStageSupplierPatchFor`, patch digest, assign/handoff and candidate checks (EIP-712 domain `stageSupplierPatch` 1). |
-| `UVPStateMachine.sol` | `activateStageSupplierFromModule`, effective-supplier resolution, and later signal checks. |
-| `UVPPlanMetadataModule.sol` | Stores the `capabilitiesRoot` and verifies `bindingProof`. |
+| `UVPStagePatchModule.sol` | `applyStageSupplierPatch`, `applyStageSupplierPatchFor`, patch digest, assign/handoff and candidate checks (EIP-712 domain `UVPStagePatchModule` `1`). |
+| `UVPStateMachine.sol` | Directly stores `capabilitiesRoot` and provides `verifyStageSelectorBinding`, `activateStageSupplierFromModule`, effective-supplier resolution, and later signal checks. |
 | `protocol-bindings/src/index.ts` | Stage supplier patch typed data, call builder, signer recovery. |
-| `uvp-chain-services/service/src/stage-patches/` | Chain-read projection. |
+| `uvp-chain-services/service/src/` | On-chain read-only projection. |
 
-## Dock Supplier: a One-Time Selection Path
+## Delegating to the Peripheral Dock Controller
 
-A dock-stage supplier does not use the generic stage supplier patch. It is selected once through `UVPStagePatchModule.selectStageDockSupplier`: the `StageDockSupplierSelected` event records targetStageId, dockId, supplierId, and patchNonce; replays of the same dkid + supplier are absorbed idempotently, replacing the selection rejects with `StageDockSupplierAlreadySelected`, and later generic patches reject with `StageSupplierPatchForbiddenOnDockStage`. See [Dock and Binding](docking.md).
+The protocol core has no dock-specific patch entry; when a target stage is to be carried by the peripheral `UVPDockController`, assign its `supplierId` to `controllerSupplierId` through ordinary `applyStageSupplierPatch` (or static default binding), then bind a unidirectional `DockLink` on `UVPDockController` via `bindLink`. See [Dock and Binding](docking.md).
 
 ## Boundaries
 

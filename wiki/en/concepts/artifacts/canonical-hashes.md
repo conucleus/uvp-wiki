@@ -36,19 +36,18 @@ Implementations: `planIdFor()` in `UVPStateMachine.sol` and the chain-track comp
 
 ## On-chain runtime planHash
 
-The on-chain runtime `planHash` covers hooks, the capabilities root, the supplier-binding root, and the file-writer allowlist:
+The on-chain runtime `planHash` covers hooks, the capabilities root, and the supplier-binding root (a three-tuple):
 
 ```text
 planHash = keccak256(abi.encode(
   keccak256("uvp.plan.runtime.v8"),   // domain
   hooksHash,                          // keccak256(abi.encode(CompactHook[]))
-  capabilitiesRoot,                   // single Merkle root over signal capability + selector binding
-  supplierBindingsRoot,               // single Merkle root over the default/candidate (stageId, supplierId, kind) bindings
-  fileWritersHash                     // keccak256(abi.encode(StageFileWriter[]))
+  capabilitiesRoot,                   // single Merkle root over signal capability + selector binding + file-writer binding
+  supplierBindingsRoot                // single Merkle root over the default/candidate (stageId, supplierId, kind) bindings
 ))
 ```
 
-The publisher signs the six-field PlanCommit (publisher, hooksHash, capabilitiesRoot, supplierBindingsRoot, fileWritersHash, deadline) via EIP-712, and `UVPStateMachine` checks this runtime `planHash` at commit/finalize. `hooksHash` covers the compact hooks' `(hookId, stageId, hookName, flags, instructions, dependencyKeys)`; supplier routeId/routeHash are off-chain routing metadata and enter neither `hooksHash` nor the runtime `planHash`.
+The publisher signs the five-field PlanCommit (`publisher`, `hooksHash`, `capabilitiesRoot`, `supplierBindingsRoot`, `deadline`) via EIP-712, and `UVPStateMachine` (via the `UVPPlanRegistration` linked library) checks this runtime `planHash` at commit/finalize. `hooksHash` covers the compact hooks' `(hookId, stageId, hookName, flags, instructions, dependencyKeys)`; supplier routeId/routeHash are off-chain routing metadata and enter neither `hooksHash` nor the runtime `planHash`.
 
 ## Artifact Identity
 
@@ -56,9 +55,9 @@ The publisher signs the six-field PlanCommit (publisher, hooksHash, capabilities
 - The public on-chain artifact (`uvp.onchainHookPlan.v1`) hashes its payload minus the derived `triggers[]` read surface under domain `uvp:onchain-hook-plan-artifact:v1`. It serves as the registration args' `artifactHash` for source-artifact provenance and does not replace the on-chain runtime `planHash`; the artifact's `sourcePlanHash` anchors the internal hook plan.
 - Neither side accepts handwritten JSON: artifacts must be reproducibly generated from the definition by script.
 
-## capabilitiesRoot (two capability tables)
+## capabilitiesRoot (three capability leaf types)
 
-The signal capability and selector binding tables are not registered on-chain item by item. The compiler mixes them off-chain into a single domain-separated sorted-pairing Merkle tree (sorted and deduplicated, odd tail leaf promoted, `keccak256(min ‖ max)` per level); only the root lives on-chain, and membership is verified by the caller recomputing the leaf from its fields and carrying a proof. Leaf formulas:
+Signal capability, stage selector binding, and `fileWriteTargets`-derived file-writer binding entries are not registered on-chain item by item. The compiler mixes all three off-chain into a single domain-separated sorted-pairing Merkle tree (sorted and deduplicated, odd tail leaf promoted, `keccak256(min ‖ max)` per level); only `capabilitiesRoot` lives on-chain, and membership is verified directly on `UVPStateMachine` (`verifySignalCapability`, `verifyStageSelectorBinding`, `verifyFileWriterBinding`) by recomputing the leaf from its fields and carrying a proof. Leaf formulas:
 
 ```text
 signalCapabilityLeaf = keccak256(abi.encode(
@@ -69,34 +68,40 @@ selectorBindingLeaf = keccak256(abi.encode(
   keccak256("UVP_SELECTOR_BINDING_V1"),   // leaf domain
   selectorStageId, targetStageId))
 
+fileWriterBindingLeaf = keccak256(abi.encode(
+  keccak256("UVP_FILE_WRITER_BINDING_V1"), // leaf domain
+  writerStageId, targetStageId))
+
 supplierBindingLeaf = keccak256(abi.encodePacked(
   keccak256("UVP_SUPPLIER_BINDING_V1"),   // leaf domain
   stageId, supplierId, kind))
 ```
 
-The first two leaves mix into `capabilitiesRoot`; `supplierBindingLeaf` forms the separate `supplierBindingsRoot` (signed in the PlanCommit). `fileWriters` does not produce a capability leaf; it enters the PlanCommit separately as the ABI-encoded hash of `StageFileWriter{targetStageId, writerStageId}[]`, `fileWritersHash`. An empty table yields the root `keccak256("")`. The authoritative implementations are `uvp-protocol/packages/compiler/src/onchain/capabilities-root.ts` and `supplier-bindings.ts`.
+The first three leaf types mix into `capabilitiesRoot`; `supplierBindingLeaf` forms the separate `supplierBindingsRoot` (signed in the PlanCommit). An empty table yields the root `keccak256("")`. The authoritative implementations are `uvp-protocol/packages/protocol-bindings/src/capabilities-root.ts` and `uvp-protocol/packages/compiler/src/onchain/supplier-bindings.ts`.
 
-## Dock Identity, Binding, and Stage Supplier Patch
+## Dock Identity, DockLink, and Stage Supplier Patch
 
-Dock is a separate `kind: Dock` document with content-derived identity:
-
-```text
-docHash = keccak256("uvp:dock-uid:v1:" + canonical(Dock document with metadata.name / metadata.annotations stripped))
-dkid     = zd-<32hex>          // display form
-on-chain dkid word = bytes32(bytes16(docHash))   // bytes32 used by registration calls
-```
-
-Any content change is a new dkid, and republishing is idempotent. Artifact and field validation live in `uvp-protocol/packages/compiler/src/dock-artifact.ts` (`uvp.dock.v1`).
-
-The binding identity is 7 32-byte words, with no payload hash/generation:
+Dock is a separate `kind: Dock` document compiled by `uvp-core analyzeDock` into `uvp.dock.v1`; on chain, the standalone peripheral `UVPDockController` derives deterministic `dkid` and unidirectional `linkId` values:
 
 ```text
-bindingId = keccak256(abi.encode(
-  keccak256("uvp.dock.binding_id.v1"),  // domain
-  dkid, toPlanId, toOrderId, toStageId, fromPlanId, fromOrderId))
+dkid = keccak256(abi.encode(
+  keccak256("uvp.dock.id.v1"),
+  fromPlanId, fromSourceId, toPlanId, toStageId, toSourceId, docHash, outputsHash))
+
+linkId = keccak256(abi.encode(
+  "uvp.dock.link.v1",
+  dkid, fromPlanId, fromOrderId, toPlanId, toOrderId, toStageId))
 ```
 
-The `dock_link` file entry's `contentHash` only authenticates the payload body at poke time; a mismatch reverts `DockBindingContentHashMismatch`, and it never enters the bindingId, events, views, or fact provenance. Current window values are evaluated live by read views; historical window times are not on chain.
+The EIP-712 primary type for binding a `DockLink` on `UVPDockController` is:
+
+```text
+UVPDockControllerBindLink(
+  bytes32 dkid, bytes32 fromOrderId, bytes32 toOrderId,
+  bytes32 toConsentStageId, uint256 deadline, bytes32 counterpartHash)
+```
+
+Current window values are evaluated live by `UVPDockController.dockOutputWindow`; historical window times are not stored on chain.
 
 The stage supplier patch EIP-712 primary type is:
 
@@ -104,15 +109,6 @@ The stage supplier patch EIP-712 primary type is:
 UVPStagePatchModuleStageSupplierPatch(
   bytes32 planId, bytes32 orderId, bytes32 selectorStageId, bytes32 targetStageId,
   bytes32 supplierId, bytes32 previousSupplierId, uint256 patchNonce,
-  address selector, uint256 deadline)
-```
-
-The dock supplier selection primary type is:
-
-```text
-UVPStagePatchModuleStageDockSupplierSelection(
-  bytes32 planId, bytes32 orderId, bytes32 selectorStageId, bytes32 targetStageId,
-  bytes32 dockId, bytes32 supplierId, uint256 patchNonce,
   address selector, uint256 deadline)
 ```
 

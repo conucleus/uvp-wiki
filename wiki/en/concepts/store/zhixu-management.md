@@ -19,8 +19,8 @@ The Nucleation workbench serves order designers and organizers. It provides Zhix
 | --- | --- | --- |
 | Nucleus | Designs Zhixu, organizes candidate suppliers, maintains order material. | Nucleus internal governance and Store workspace permissions. |
 | Store operator/reviewer | Maintains the catalog, reviews material, sets visibility and recommendations. | Store institutional rules and access control. |
-| Publisher | Signs to publish a Plan. | StateMachine publisher rights and EIP-712 signatures. |
-| Registry operator | Verifies offline subjects and registers subject/account bindings. | Identity Registry owner rights. |
+| Publisher | Signs to publish a Plan. | Permissionless at the protocol layer; published via publisher EIP-712/EIP-1271 signature through `commitPlan` + `finalizePlan`. |
+| Registry operator | Manages supplier status (`pending`/`active`/`suspended`/`revoked`) in `UVPIdentityRegistry`, or anchors disclosure commitments via peripheral `UVPComplianceAnchor`. | `UVPIdentityRegistry` registrar / owner rights (and peripheral compliance-anchor permissions). |
 | Order participant | Accepts an order role and submits authorized Signals. | Source stage assigned supplier account and EIP-712 signatures (stage supplier patches carry their own selector authorization). |
 
 Authority sources for each object are unified in the [README.md](README.md) "Information objects and authority sources" table; this page does not restate boundary arguments.
@@ -55,4 +55,4 @@ Plan publication authority comes from the publisher signature. Any relayer may b
 
 For facts such as whether a Plan is published, who published it, which Plan an Order currently uses, or whether a supplier fits a stage, the authority sources are unified in the [README.md](README.md) "Information objects and authority sources" table; this page does not keep a separate list.
 
-The Identity Registry only records the mapping between real-world subjects and wallets; it performs no capability certification — see the one-line version in the [README.md](README.md) authority table and the full discussion in [../protocol-boundaries.md](../protocol-boundaries.md).
+`UVPIdentityRegistry` only records each supplier's UUID SID, permanent 1:1 wallet binding, and active status; it performs no capability certification, while compliance disclosure commitments live on the standalone peripheral contract `UVPComplianceAnchor` — see the one-line version in the [README.md](README.md) authority table and the full discussion in [../protocol-boundaries.md](../protocol-boundaries.md).

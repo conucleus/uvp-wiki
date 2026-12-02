@@ -21,12 +21,11 @@ These commands cover typecheck/test/build for the TypeScript packages plus drift
 
 ## Local Contract Checks
 
-Prerequisite: Foundry is installed. The commands run inside the contracts directory:
+Prerequisite: Foundry is installed. Run from the repository root (covers `uvp-contracts`, `uvp-dock`, and `uvp-periphery`):
 
 ```bash
-cd uvp-protocol/contracts/uvp-contracts
-forge build
-forge test
+pnpm contracts:build
+pnpm contracts:test
 ```
 
 Success criterion: build and test both pass. If the contract ABI, bytecode, event topics, selectors, or the EIP-712 public boundary change, the fixtures must be updated explicitly, and the related adapters, indexers, executors, and deployment scripts must be synced.
@@ -44,8 +43,9 @@ Success criterion: every item in that tutorial's "Success Criteria" section pass
 | `pnpm check` | Typecheck all packages. |
 | `pnpm test` | Test all packages. |
 | `pnpm build` | Build all packages. |
-| `pnpm lint` | Run lint for packages that provide a lint script. |
-| `pnpm verify:protocol-freeze` | Verify all current frozen ABI/hash fixtures, EIP-712 domains, and the `uvp-stack.v1.json` compatibility matrix: every frozen ABI fixture is `0.1` (stateMachine, plan-registration, stage-patch, dock-registry, file-resource, lens, plan-metadata, derived-signal, supplier-registry, deployment-registry, identity-registry); every EIP-712 domain is `1` (productSubmit, derivedSignal, stageSupplierPatch). |
+| `pnpm contracts:test` | Run Foundry tests across `uvp-contracts`, `uvp-dock`, and `uvp-periphery`. |
+| `pnpm verify:protocol-freeze` | Build the Rust core and contracts, then verify the 5 frozen core ABI/hash fixtures (`UVPStateMachine`, `UVPPlanRegistration`, `UVPSignalSubmission`, `UVPStagePatchModule`, `UVPIdentityRegistry`), the 3 peripheral contracts (`UVPDockController`, `UVPStageTagAnchor`, `UVPComplianceAnchor`, all ABI `0.1`), all 6 EIP-712 domains (all version `1`), and the `uvp-stack.v1.json` compatibility matrix. |
+| `pnpm verify:version-truth` | Verify that release records and wiki version pages agree with `uvp-stack.v1.json`. |
 | `pnpm no-spend:safety` | Run the deploy package's no-spend checks plus environment-file validation; spends no gas. |
 
 Verification: the corresponding command exits with code 0.

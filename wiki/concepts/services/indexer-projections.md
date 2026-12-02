@@ -7,45 +7,42 @@ status: verified
 
 # Indexer 与投影
 
-Indexer 是可重建服务层的重放入口。它从链读取 `UVPDeploymentRegistry`、`UVPStateMachine` 和 `UVPIdentityRegistry` 事件，把日志归一化成服务内部事件，再投影成 Product、Store、uvp-client 和 ops 能查询的视图。
+Indexer 是可重建服务层的重放入口。它从链读取核心合约（`UVPStateMachine`、`UVPStagePatchModule`、`UVPIdentityRegistry`）与外围合约（`UVPDockController`、`UVPStageTagAnchor`、`UVPComplianceAnchor`）事件，把日志归一化成服务内部事件，再投影成规范化关系型 Postgres 视图供 `/chain/*` 通用链读查询。
 
-它负责重放事实、建立读模型。投影数据库可以让 UI 快速查询订单、任务、proof 和 trust；擦掉数据库后必须能从配置的 deployment block 重新建立。
+它负责重放事实、建立读模型。投影数据库可以让上层应用与客户端快速查询订单、计划、阶段文件、Dock 与供应商状态；擦掉数据库后必须能从配置的 deployment block 重新建立。
 
 ## 代码入口
 
 | 文件 | 职责 |
 | --- | --- |
 | `src/indexer/viem-event-source.ts` | 从 EVM RPC 读取合约日志，保留 chain id、contract address、block、tx、log index。 |
-| `src/indexer/events.ts` | 把原始合约日志归一化成 `ChainEvent`，包括 state-machine、Identity Registry、deployment registry 事件。 |
-| `src/indexer/service.ts` | indexer 运行入口，支持普通同步和 `rebuild:indexer` 重建。 |
-| `src/indexer/replay.ts` | 统一事件顺序与重放编排；`rebuildOrderProjections` 是投影重建的单一入口。 |
-| `src/indexer/projections/` | 按投影对象分文件重建投影：`order.ts`、`signal.ts`、`stage.ts`、`stage-files.ts`、`dock.ts`、`plan.ts`、`proof.ts`、`snapshot.ts`、`task.ts`。 |
-| `src/projection/plan-artifacts.ts`、`dock-artifacts.ts` | 计划/Dock 编译产物表的 Postgres store 与索引解析器；产物缺失 fail-closed。 |
-| `src/cli/record-plan-artifact.ts`、`record-dock-artifact.ts` | `plan_artifacts` / `dock_artifacts` 的生产写入入口（校验产物身份）。 |
-| `src/indexer/identity-projections.ts` | 从 Identity Registry 事件重建 subject/account identity projection。 |
-| `src/storage/projection-store.ts` | projection store contract，由 Postgres adapter 实现（PG-only）。 |
+| `src/indexer/events.ts` | 把原始合约日志归一化成 `ChainEvent`，覆盖核心状态机、模块与外围合约事件。 |
+| `src/indexer/service.ts` | indexer 运行入口，支持普通同步与重建。 |
+| `src/indexer/replay.ts` | 统一事件顺序与重放编排。 |
+| `src/indexer/projections/` | 按投影对象分文件重建投影（订单、信号、阶段指派、阶段文件、计划、Dock 与 `DockLink`、供应商状态与合规锚点等）。 |
+| `src/projection/plan-artifacts.ts` | 不可变记录的 `plan_artifacts` Postgres store，用于能力词表补全；产物缺失 fail-closed。 |
+| `src/storage/projection-store.ts` | 规范化关系型 Postgres projection store（PG-only）。 |
 
 ## 输入事件
 
-Indexer 至少要处理三类来源：
+Indexer 索引核心与外围两类链上来源：
 
 | 来源 | 代表事件 | 投影用途 |
 | --- | --- | --- |
-| `UVPDeploymentRegistry` | active deployment / cutover 事件。 | 知道当前 state-machine 地址、部署版本和 release context。 |
-| `UVPStateMachine` | `OrderRegistered`、`SignalSubmitted`、`HookStatusChanged`、`HookReady`、`TimerPoked`、`StageSupplierPatchApplied`、`StageDockSupplierSelected`、`DockBindingPoked`、`DockOutputSubmitted`、`StageFileWritten`。 | 重建订单、任务、阶段 supplier、Dock binding 与窗口、阶段文件映射、状态、timeline、proof rows。 |
-| `UVPIdentityRegistry` | `IdentityBindingRegistered`、`IdentityBindingRevoked`。 | 重建 subject/account 身份目录及撤销历史；不做 Plan 或能力过滤。 |
+| `UVPStateMachine` & `UVPStagePatchModule` | `PlanCommitted`、`PlanFinalized`、`OrderRegistered`、`OrderTriggered`、`SignalSubmitted`、`HookStatusChanged`、`HookReady`、`TimerPoked`、`StageSupplierAssigned`、`StageSupplierPatchApplied`、`StageFileWritten`。 | 重建计划、订单、阶段指派、阶段文件映射、hook 状态与事件时间线。 |
+| `UVPIdentityRegistry` | `SupplierRegistered`、`SupplierRegistrarSet`、`SupplierStatusChanged`。 | 重建供应商 UUID SID、永久绑定账户与 `pending/active/suspended/revoked` 状态投影（不含 subject 命名空间）。 |
+| `UVPDockController` | `DockRegistered`、`DockLinkBound`、`DockOutputSubmitted`、`DockOutputDeferred`、`DockLinkReconciled`。 | 重建静态 Dock 模板与单向 `DockLink` 绑定及输出发射投影（实时 A/B 窗口由链上 `dockOutputWindow` 视图直接读取）。 |
+| `UVPStageTagAnchor` & `UVPComplianceAnchor` | `StageTagSet`、`DisclosureRootAnchored`、`DisclosureCommitted`、`AttestationRevoked`。 | 重建阶段 KV 标签、盲化披露承诺与凭证撤销投影（`/chain/identity-state`）。 |
 
 ## 输出投影
 
 | 投影 | 消费方 | 注意事项 |
 | --- | --- | --- |
-| order projection | Product API、Store order search。 | 必须带 `chainId`、`stateMachineAddress`、`deploymentId`。 |
-| task projection | Order App、uvp-client、Product `/me/tasks`。 | 来自 `HookReady` 与 `stage -> supplierId`/`accountOf(supplierId)` 解析，不来自后台手工分配。 |
-| timeline projection | Product proof、Store runtime proof。 | 每一行都要能回到 tx/block/event。 |
-| proof projection | UI proof drawer、审计、release evidence。 | 保存 event proof，不保存证据明文。 |
-| identity projection | Store catalog、Product catalog、supplier directory。 | revoked 保持 revoked/blocked 展示。 |
-| dock projection | chain read snapshot、Store Dock 读面。 | 静态 Dock（`uvp.dock.v1`）与 binding（`uvp.dockBinding.v1`）：binding 身份、output 发射来自事件；A/B 窗口当前值是读时对 `dockOutputWindow` view 的 live enrichment，不持久化。 |
-| sync status | readiness、diagnostics、reconcile。 | 暴露 finality/reorg/sync lag，同步中状态保持 pending。 |
+| order projection | `/chain/orders*` 通用链读。 | 必须带 `chainId`、`stateMachineAddress` 与复合 `(planId, orderId)`。 |
+| plan projection | `/chain/plans*`、`admissions`、`triggers`。 | 结合不可变记录的 `plan_artifacts` 补全能力词表。 |
+| supplier & identity projection | `/chain/suppliers*`、`/chain/identity-state`。 | 来自 `UVPIdentityRegistry` 与 `UVPComplianceAnchor`；revoked 保持 revoked 展示。 |
+| dock projection | `/chain/docks*`、`/chain/dock-links/:linkId`。 | 静态 Dock 与单向 `DockLink` 来自 `UVPDockController` 事件；历史窗口时间不上链也不持久化。 |
+| sync status | `/chain/sync-state`、`/readyz`、`/admin/diagnostics`。 | 暴露 finality/reorg/sync lag，同步中状态保持 pending。 |
 
 DTO 字段定义见 [Product DTO](../product/dto.md)。
 
@@ -59,9 +56,9 @@ DTO 字段定义见 [Product DTO](../product/dto.md)。
 projection key = chainId + stateMachineAddress + planId + orderId
 ```
 
-## 与 statemachine replay 的关系
+## 与 hook-core replay 的关系
 
-`uvp-protocol/packages/statemachine/` 提供 reference reducer 和 replay tests（详见[事件 Replay](../state-machine/replay.md)），用来证明状态机语义没有漂移。Chain Services indexer 用真实链事件建立产品投影。二者都在链上事实之后工作，合约仍是运行时判断来源。
+`uvp-protocol/packages/hook-core/` 提供链事件重放 oracle（`replayChainEvents` / `compareChainEvents`，详见[事件 Replay](../state-machine/replay.md)），用来证明状态机语义没有漂移。Chain Services indexer 用真实链事件建立纯只读投影。二者都在链上事实之后工作，合约仍是运行时判断来源。
 
 ## 边界
 

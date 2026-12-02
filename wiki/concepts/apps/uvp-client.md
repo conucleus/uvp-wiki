@@ -10,79 +10,38 @@ status: verified
 
 > 前置阅读：[Order App 与 UVP Client](order-app-vs-uvp-client.md)
 
-`@uvp-eth/uvp-client` 是公共客户端 SDK + 执行者 CLI：一个包，四个入口。它只负责签名、构造、提交与读取链上/服务端事实，不拥有订单状态、会话、私钥或服务进程。
+`@uvp-eth/uvp-client` 是浏览器安全的纯链客户端 SDK：一个包，两个公开入口（不提供 `uvp-client/node` 或服务端专有入口）。它只负责构造、签名、提交与读取链上事实及 `/chain/*` 通用链读投影，不拥有订单状态、会话、私钥或服务进程。
 
 | 入口 | 负责 | 不负责 |
 | --- | --- | --- |
-| `@uvp-eth/uvp-client/core` | transport/auth seam、chain target、signal build/decode/submit、validation、signing helpers、evidence hash | 浏览器/宿主策略、服务端 |
-| `@uvp-eth/uvp-client/browser` | 注入式 EIP-1193 签名、Product V3 客户端、会话读模型、deadline/format、Product typed-data 校验 | env/localStorage/私钥 |
-| `@uvp-eth/uvp-client/headless` | 私钥钱包处理、`HookReady` watcher、watch 状态与 job store、非花费 doctor | 浏览器 provider |
-| `@uvp-eth/uvp-client/cli` | 执行者命令：wallet、doctor、chain-once/chain-watch、chain-signal | 任何 server/队列 |
+| `@uvp-eth/uvp-client/core` | 链上目标配置、核心与外围合约读写封装、signal 与阶段文件构造/签名/提交、validation、evidence hash，以及基于 Multicall3 批量读取 `UVPStateMachine.signalAdmissionVerdict` 的 `readOrderAdmissibleSignals` | 浏览器/宿主策略、业务后端、私钥托管 |
+| `@uvp-eth/uvp-client/chain-read` | 对接 `uvp-chain-services` `/chain/*` 通用链读端点的浏览器安全客户端与 wire DTO 解码 | 业务 DTO、会话、交易广播 |
 
-ABI、EIP-712 typed data 与 canonical hash 单源在 `@uvp-eth/protocol-bindings`；链读 DTO 单源在 `@uvp-eth/chain-read-contract`，产品 DTO 由应用仓 `app-contract` 拥有。
+ABI、EIP-712 typed data 与 canonical hash 单源在 `@uvp-eth/protocol-bindings`；链读 DTO 单源在 `@uvp-eth/chain-read-contract`。
 
-## CLI
+## Core 入口与实时适格读取
 
-```bash
-pnpm --filter @uvp-eth/uvp-client cli -- --help
-```
-
-- `wallet new|address`、`faucet info`：钱包材料只从显式 env 读取，不打印私钥。
-- `doctor`：非花费诊断，检查 handler config、RPC chain id/head、state-machine 合约代码与 signer 地址；任一检查失败退出码 1。
-- `chain-once` / `chain-watch`：扫描 `HookReady` 并按 config 提交 `submitSignal`。状态默认落 `<state-dir>/jobs.json` 与 `cursor.json`，`--job-store memory` 保持进程内。
-- `chain-signal`：构造或广播一笔 `submitSignal`；`--dry-run` 只打印确定性调用。
-
-```bash
-pnpm --filter @uvp-eth/uvp-client cli -- doctor \
-  --config uvp-client/package/fixtures/state-machine-executor.config.json
-
-pnpm --filter @uvp-eth/uvp-client cli -- chain-once \
-  --rpc-url http://127.0.0.1:8545 \
-  --chain-id 31337 \
-  --config uvp-client/package/fixtures/state-machine-executor.config.json \
-  --wallet-address 0x0000000000000000000000000000000000000002 \
-  --dry-run
-```
-
-`chain-once`/`chain-watch` 在扫描结果含非 benign error，或存在 failed/dead_letter job 时以退出码 1 结束；重试/死信由 SDK 的 `retryStateMachineJob`/`deadLetterStateMachineJob` 提供，CLI 不再暴露 jobs 子命令。
-
-## Browser 入口
-
-宿主注入 `baseUrl`、`fetch` 和 session-token 读取器；包内不读 env/localStorage/私钥。
+订单级实时适格信号（`admissible-signals`）不在 `uvp-chain-services` 路由中计算，而是由 `@uvp-eth/uvp-client/core` 的 `readOrderAdmissibleSignals` 经 Multicall3 直接批量读取链上 `UVPStateMachine.signalAdmissionVerdict`：
 
 ```ts
-import {
-  createProductClient,
-  getBrowserEthereumProvider,
-  requestProductSubmitSignature,
-  verifyInviteAcceptTypedData,
-} from '@uvp-eth/uvp-client/browser';
-
-const client = createProductClient({ baseUrl, getSessionToken: () => hostSessionToken() });
-const typedData = await client.prepareFinalize(draftId);
-await requestProductSubmitSignature(getBrowserEthereumProvider()!, typedData, walletAddress);
+import { readOrderAdmissibleSignals } from '@uvp-eth/uvp-client/core';
 ```
 
-Product API 错误以 `ProductError` 暴露 `kind`/`status`/`errorCode`，宿主按 `unauthorized`/`forbidden`/`not_found`/`conflict`/`gone`/`unavailable` 分流，不解析文案。
+所有 EIP-712 签名材料由调用方钱包或宿主 provider 提供；包内不读环境变量、不读 `localStorage`、不托管私钥。
 
-## Headless 入口
+## Chain-Read 入口
 
 ```ts
-import {
-  createStateMachineWatcher,
-  createStateMachineHandlersFromConfig,
-  loadStateMachineHandlerConfig,
-  submitStateMachineSignal,
-} from '@uvp-eth/uvp-client/headless';
+import { ... } from '@uvp-eth/uvp-client/chain-read';
 ```
 
-watcher 语义：finality buffer（默认 1，非本地 runtime 必须显式）、block-hash cursor 连续性、`eth_getLogs` 分块、poll/resend 指数退避、pid run claim；收据默认等待，未确认广播不会被记成 delivered。空 payload 用协议常量 `bytes32(0)` 表示，不是缺失数据。
+宿主注入 `baseUrl` 与 `fetch`，以强类型解码访问 `uvp-chain-services` 的 `/chain/orders*`、`/chain/plans*`、`/chain/docks*`、`/chain/dock-links/:linkId`、`/chain/suppliers*`、`/chain/identity-state`、`/chain/sync-state` 与 `/chain/snapshot`。
 
 ## 边界
 
 - 不起 HTTP server、不拥有数据库、不做业务裁决。
 - 不创建提交者授权表；发信权来自 `UVPStateMachine` 的 `stage -> supplierId` 事实与 `UVPIdentityRegistry.accountOf`。
-- CLI/SDK 不托管私钥；只从显式 env 读取。
-- funding/guarantee/payment placeholder 属于 periphery/adapter 口径。
+- 不暴露 `uvp-client/node` 或默认私钥托管；签名权始终留在调用方钱包。
+- funding/guarantee/payment 适配留在独立应用仓。
 
 协议不变量总纲见[协议边界](../protocol-boundaries.md)；与 Order App 的分工见 [Order App 与 UVP Client](order-app-vs-uvp-client.md)。

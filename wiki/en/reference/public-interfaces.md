@@ -13,7 +13,7 @@ When changing any of these, treat the change per the protocol boundaries and syn
 
 ## Positioning of Protocol Bindings
 
-`@uvp-eth/protocol-bindings` is the browser-safe protocol bindings package. It provides ABI constants, typed-data builders, calldata builders, address/bytes32 validation, stage patch helpers, dock selection / poke / registration calldata builders, and capability leaf/proof helpers (`signalCapabilityLeaf`, `selectorBindingProofFor`, `capabilitiesRootOf`).
+`@uvp-eth/protocol-bindings` is the browser-safe protocol bindings package. It provides core and peripheral contract ABI constants, EIP-712 typed-data builders (`UVPStateMachine`, `UVPStagePatchModule`, `UVPIdentityRegistry`, `UVPDockController`, `UVPStageTagAnchor`, `UVPComplianceAnchor`), calldata builders, address/bytes32 validation, stage supplier patch helpers, peripheral Dock register/bind/reconcile builders, and capability leaf/proof helpers (`signalCapabilityLeaf`, `selectorBindingLeaf`, `fileWriterLeaf`, `signalCapabilityProof`, `selectorBindingProof`, `fileWriterProof`, `capabilitiesRootOf`).
 
 It reads no environment variables, stores no private keys, submits no transactions, and makes no business authorization decisions. Order App, uvp-client, Chain Services, and deploy scripts can reuse it to avoid hand-writing ABI, typed data, or calldata on their own.
 
@@ -22,11 +22,11 @@ It reads no environment variables, stores no private keys, submits no transactio
 | Interface | Primary owner | Consumers | Change requirements |
 | --- | --- | --- | --- |
 | Solidity ABI / bytecode / function selector | `uvp-protocol/contracts/uvp-contracts` | protocol-bindings, chain-services, uvp-client, deploy scripts, release gates | Update fixtures, bindings, contract tests, deploy/replay tests, and the release note. |
-| Event name / topic / indexed fields | contracts | indexer, statemachine replay, Product projection, proof verifier | Update the replay oracle, projection tests, and the contracts/events reference. |
-| EIP-712 domain / typed data | contracts, protocol-bindings | Product submit, relayer, uvp-client, wallet UI | Update digest helpers, signing tests, and the staging domain check; staging signs with the current productSubmit domain version. |
-| Canonical hash / artifact schema | compiler, hook-core, statemachine | Plan publication, commitPlan/finalizePlan, release evidence | Update golden fixtures, canonical hash docs, and compiler/statemachine tests. |
-| Product DTO | application-repository `app-contract` / chain-read `chain-read-contract` | chain-services, Order App, uvp-client | Update DTO tests, route tests, and frontend/API consumers. |
-| Product API | chain-services | Order App/hosts (via uvp-client/browser), enterprise scripts/AI agents (via uvp-client) | Update the API reference, route tests, browser E2E, and failure language. |
+| Event name / topic / indexed fields | contracts | indexer, `hook-core` replay oracle, chain projections, proof verifier | Update the replay oracle, projection tests, and the contracts/events reference. |
+| EIP-712 domain / typed data | contracts, protocol-bindings | contract submissions, relayer, `@uvp-eth/uvp-client/core`, wallet UI | Update digest helpers, signing tests, and staging domain checks; all contract domain versions match `uvp-stack.v1.json`. |
+| Canonical hash / artifact schema | compiler, hook-core | Plan publication, commitPlan/finalizePlan, release evidence | Update golden fixtures, canonical hash docs, and compiler/hook-core tests. |
+| Chain-read / Product DTO | `@uvp-eth/chain-read-contract` / application-repository `app-contract` | chain-services, Order App, uvp-client | Update wire DTO decoder tests, route tests, and frontend/API consumers. |
+| Chain-read and Product APIs | `uvp-chain-services` (`/chain/*`) / external application-repo BFF (Product API) | Order App/hosts (via `@uvp-eth/uvp-client`), enterprise scripts/AI agents | Update the API reference, route tests, E2E, and failure language. |
 | Deployment manifest | uvp-deploy/deploy | chain-services, staging scripts, release records | Commit only curated manifest/evidence; local generated address files are not committed by default. |
 | Release evidence schema | uvp-deploy/deploy | release owner, audit, release-evidence consumers | Keep it no-secret, redacted, and auditable; do not treat raw logs or object bytes as release records. |
 | Chain-read and operations HTTP routes | chain-services (`uvp-chain-services/service/src/api/routes/`) | chain-read consumers such as Order App, hosts, and the application backend | Route shapes follow the `@uvp-eth/chain-read-contract` wire DTO; update route contract tests and the wiki reference page. |
@@ -40,7 +40,7 @@ When changing a public interface, check at least:
 contracts/tests
 fixtures
 protocol-bindings
-compiler/statemachine replay
+compiler/hook-core replay
 chain-services indexer/projection/routes
 Product DTO tests
 Order App / host / uvp-client consumers
@@ -51,7 +51,7 @@ release record or PRD trace
 
 ## Non-Interface State
 
-- Store metadata is platform workflow and material state; the Identity Registry binding is the on-chain subject-to-wallet correspondence record; see [Read Model Boundary](../concepts/protocol-boundaries.md#read-model-boundary).
+- Store metadata is platform workflow and material state; `UVPIdentityRegistry` holds the on-chain permanent supplier SID-to-account binding and status record; see [Read Model Boundary](../concepts/protocol-boundaries.md#read-model-boundary).
 - The Product BFF database is a rebuildable read model; the source of truth for plan/order/signal/hook is chain events; see [Sources of Truth](../concepts/protocol-boundaries.md#source-of-truth).
 - Relayer configuration is broadcast configuration; business authorization comes from order authorization and signatures; see [Authorization and Signatures](../concepts/protocol-boundaries.md#authorization-and-signatures).
 - Product surfaces read chain projections: empty projections return empty results, there is no demo profile to switch on, and operational aids never change protocol truth; for the complete boundary see [Protocol Boundaries](../concepts/protocol-boundaries.md).

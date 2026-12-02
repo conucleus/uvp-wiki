@@ -48,7 +48,7 @@ Order 的全部事实来自 `UVPStateMachine` 事件：signal 是否有效、hoo
 | hook runtime | `HookStatusChanged`、`HookReady`、`TimerPoked`。 |
 | stage supplier patch | `StageSupplierPatchApplied`、`StageSupplierAssigned`。 |
 | 阶段文件写入 | `StageFileWritten`。 |
-| dock supplier 选择与 binding | `StageDockSupplierSelected`、`DockBindingPoked`、`DockOutputSubmitted`。 |
+| 外围 Dock 绑定与发射 | `UVPDockController` 的 `DockLinkBound`、`DockLinkReconciled`、`DockOutputSubmitted`、`DockOutputDeferred`（实际 B 侧事实仍经 `UVPStateMachine.submitSignal` 落为 `SignalSubmitted`）。 |
 | task projection | chain-services 从 `HookReady` 与事实事件重建。 |
 | proof rows | event provenance。 |
 
@@ -66,4 +66,4 @@ Product task ID、Store 的 Dock 试配记录 ID、adapter job ID 都是工作�
 
 Order 不需要被“关闭”才能保持一致性。业务方可以停止继续写入，也可以从同一个 Zhixu 重新创建新的 Order。Signal 采用 first-writer-wins，去重与不可覆盖语义见 [Signal](signal.md)；如果首次写入的业务事实有误，核心协议不覆盖或删除旧事实，而是创建新的 Order 重新执行，并由上层产品把两条事实流的业务关系展示清楚。非协作换人没有协议内绕过原 supplier 签名的 patch 路径；需要新单时按出生入口重新建单（见 `uvp-chain.md`）。
 
-如果某个 stage 由另一条 Zhixu 承接，会形成 B 订单上的 dock binding：目标阶段以 `supplierType: dock` 声明，订单在挂接 stage 一次性选定 dock supplier，并把 A 订单号写入 `dock_link` 文件项即建立 binding；`pokeDockBinding` 在 A/B 时间窗交集时把 B 侧输出信号发射为本订单事实，逐 output first-win。binding 只作用于既有 B 订单——B 订单由 B 秩序自己的出生入口创建（见 [阶段文件映射](../state-machine/file-patch.md) 与 [Zhixu 作为 Executor](../apps/zhixu-as-executor.md)）。Store/Product 只保存试配、contact、review 和展示状态，运行态 proof 以订单的链上事件为准。
+如果某个 stage 由另一条 Zhixu 协作承接，跨秩序关系由独立外围 `kind: Dock` 规格与外围合约 `UVPDockController` 承载：目标 Zhixu 对 Dock 零感知（核心不含 `supplierType: dock` 或内核态 `dock_link`）；`UVPDockController` 自注册为普通供应商并被指派到 B 订单目标阶段后，经 `bindLink` 建立单向 `DockLink`，随后 permissionless `reconcile`/`reconcileOutput` 在 A/B 时间窗交集时以常规 assigned supplier account 调用 `UVPStateMachine.submitSignal` 将 B 侧输出信号写为本订单事实，逐 output first-win。`DockLink` 只作用于既有 B 订单——B 订单由 B 秩序自己的出生入口创建（见 [Dock 与 Binding](../state-machine/docking.md) 与 [Zhixu 作为 Executor](../apps/zhixu-as-executor.md)）。Store/Product 只保存试配、contact、review 和展示状态，运行态 proof 以订单及外围控制器的链上事件为准。

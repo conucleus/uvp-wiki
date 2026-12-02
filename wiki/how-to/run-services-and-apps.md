@@ -9,7 +9,7 @@ status: verified
 
 ## chain-services API
 
-`@uvp-eth/chain-services` 负责链投影与通用链读：索引重建、`/chain/*` 读面、身份绑定读面与运维路由。业务写路径（Product BFF、Store Console、submission 编排）由 used-car 应用仓 backend 拥有。
+`@uvp-eth/chain-services` 是纯 TS、零 Rust 的只读链索引器与通用链读服务：负责从合约事件重建规范化关系型 Postgres 投影、暴露 `/chain/*` 通用链读（含 `/chain/suppliers`、`/chain/identity-state`、`/chain/docks*`、`/chain/dock-links/:linkId`）以及健康/运维路由（`/healthz`、`/readyz`、`/admin/diagnostics`、`/admin/ops/*`）。业务写路径（Product BFF、Store Console、submission 编排）由独立应用仓维护，`uvp-eth` 不耦合具体业务后端。
 
 存储引擎只有 Postgres：部署、本地与测试跑同一个引擎，`CHAIN_SERVICES_DATABASE_URL`（必须是 `postgres://` DSN）全环境必填——缺失或不是 Postgres DSN 时服务拒绝启动。
 
@@ -18,81 +18,41 @@ status: verified
 ```bash
 cd uvp-chain-services/service
 CHAIN_SERVICES_MIGRATIONS_AUTO_RUN=true \
-./scripts/with-postgres.sh CHAIN_SERVICES_DATABASE_URL -- pnpm dev:api
+./scripts/with-postgres.sh --env CHAIN_SERVICES_DATABASE_URL -- pnpm dev:api
 ```
 
 单元测试：`pnpm test` 自动经 `scripts/with-postgres.sh` 起 docker 库再跑 vitest；直接运行 `vitest` 时必须自带 `CHAIN_SERVICES_POSTGRES_TEST_URL` 指向可达的 Postgres。
 
-其他 service：
+重建索引与记录不可变计划产物（Postgres 就绪后）：
 
 ```bash
-pnpm --filter @uvp-eth/chain-services dev:indexer
 pnpm --filter @uvp-eth/chain-services rebuild:indexer
-```
-
-记录计划产物与 Dock 产物（Postgres 就绪后）：
-
-```bash
 pnpm --filter @uvp-eth/chain-services plan-artifact:record -- \
   --file <plan-artifact.json> --chain-id <n> --plan-id <bytes32>
-pnpm --filter @uvp-eth/chain-services dock-artifact:record -- \
-  --file <uvp.dock.v1.json> --chain-id <n>
 ```
 
-广播与签名归应用仓 backend 的提交链路和 uvp-client 的 direct 提交路径：chain 进程只索引链事件、对外提供链读，不持私钥、不广播交易。所有 profile 都连接真实链与真实 Postgres，声明哪个 profile 就运行哪个 profile（背景见[协议边界](../concepts/protocol-boundaries.md)）。
+也可以通过管理写入口 `POST /admin/ops/plan-artifacts`（受 `CHAIN_SERVICES_ADMIN_TOKEN` 保护）写入不可变 `plan_artifacts` 用于能力词表补全。
 
-## Store 工作台
+广播与签名归外部应用后端的提交链路或前端经 `@uvp-eth/uvp-client/core` 发起的钱包直签：chain 进程只索引链事件、对外提供只读查询，不持私钥、不广播交易。所有 profile 都连接真实链与真实 Postgres，声明哪个 profile 就运行哪个 profile（背景见[协议边界](../concepts/protocol-boundaries.md)）。
 
-Store 工作台与 Store Console API 由 used-car 应用仓提供；本仓 `zhixu-store/registry` 是非面向用户的数据层库（`ZhixuRecord` 登记，library only）。启动方式与配置见应用仓 README。
+## Store 工作台与 Order App
 
-## Order App
-
-Order App 是浏览器内的链上直连订单控制台（demo B）：连接注入式钱包，载入 plan artifact，签 `commitPlan` + `finalizePlan` 注册计划，再签 `submitSignal`（空 `orderId` + 出生信号）出生订单，随后读链上事实与事件、提交 signal。它不依赖 backend、会话 token、草稿或邀请。
-
-```bash
-pnpm --filter @uvp-eth/order-app dev
-```
-
-构建期环境变量：
-
-- `VITE_UVP_STATE_MACHINE`（必填）：`UVPStateMachine` 合约地址。
-- `VITE_CHAIN_ID`（必填）：链 ID；钱包网络必须与之一致。
-- `VITE_RPC_URL`（必填）：只读 RPC（读事实/事件与交易预检）。
-- `VITE_UVP_FROM_BLOCK`（可选，缺省 0）：事件扫描起点。
-
-Readiness gate：
-
-```bash
-pnpm --filter @uvp-eth/order-app readiness
-```
+私有 Zhixu Store（`../zhixu-store`）、Store 工作台、Order App 与垂直应用后端均维护在 `uvp-eth` 之外的独立仓库中，不在 `uvp-eth` monorepo 内。各应用的启动方式与环境变量配置见对应仓库 README；应用前端通过 `@uvp-eth/uvp-client` 的纯链接口与链和 `uvp-chain-services` 交互。
 
 ## UVP Client
 
-CLI 入口：
+`@uvp-eth/uvp-client` 是浏览器安全的纯链客户端 SDK，仅暴露两个子路径入口（不提供 CLI、Node 专用入口或产品级封装）：
+
+- `@uvp-eth/uvp-client/core`：面向核心与外围合约的纯链读写、EIP-712 签名组装、通过 Multicall3 批量调用 `UVPStateMachine.signalAdmissionVerdict` 的 `readOrderAdmissibleSignals` 以及事件回放辅助；
+- `@uvp-eth/uvp-client/chain-read`：面向 `uvp-chain-services` `/chain/*` 只读端点的类型安全 HTTP 客户端。
+
+校验客户端包构建与测试：
 
 ```bash
-pnpm --filter @uvp-eth/uvp-client cli -- --help
+pnpm --filter @uvp-eth/uvp-client typecheck
+pnpm --filter @uvp-eth/uvp-client test
 ```
 
-非花费 doctor：
+参与者签名由宿主应用接入的钱包（EIP-1193 / EIP-712 / EIP-1271）或受控密钥环境完成（背景见[协议边界](../concepts/protocol-boundaries.md)）。
 
-```bash
-pnpm --filter @uvp-eth/uvp-client cli -- doctor \
-  --rpc-url http://127.0.0.1:8545 \
-  --chain-id 31337 \
-  --state-machine 0x0000000000000000000000000000000000000001
-```
-
-链 watcher dry-run：
-
-```bash
-pnpm --filter @uvp-eth/uvp-client cli -- chain-once \
-  --rpc-url http://127.0.0.1:8545 \
-  --chain-id 31337 \
-  --config uvp-client/package/fixtures/state-machine-executor.config.json \
-  --dry-run
-```
-
-宿主应用从 `@uvp-eth/uvp-client/browser` 取 Product V3 客户端与 EIP-1193 签名；私钥只通过显式 `--private-key-env` 命名的环境变量读取（背景见[协议边界](../concepts/protocol-boundaries.md)）。
-
-服务起不来或行为与预期不符时，先查[排障](troubleshooting.md)（含 Product API 返回空结果或 `detail_unavailable`、Order App 看不到任务、Relayer 不广播等常见症状）。
+服务起不来或行为与预期不符时，先查[排障](troubleshooting.md)（含链读返回空结果、回放不一致、Relayer 不广播等常见症状）。

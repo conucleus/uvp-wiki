@@ -56,9 +56,9 @@ status: verified
 
 ## Supplier 和 Executor 的位置
 
-Supplier 是 Store 对现实履约主体的组织方式：凝结核可以在秩序设计里描述需求，Store 维护 profile、能力 tags、联系、匹配和 proof 材料；`UVPIdentityRegistry` 只登记 subject 与钱包。真正的任务授权来自 source 阶段 assigned supplier account 与签名，能力标签不是协议前置条件。
+Supplier 是链上与链下协同的履约主体：凝结核可以在秩序设计里描述需求，Store 维护 profile、能力 tags、联系、匹配和 proof 材料；`UVPIdentityRegistry` 仅负责供应商 UUID SID 与钱包的永久 1:1 绑定及 `pending/active/suspended/revoked` 状态机。真正的任务授权来自 source 阶段 assigned supplier account 与签名，能力标签不是协议前置条件。
 
-Executor 是订单运行时的执行绑定：静态秩序可以声明默认 executor；具备 stage executor patch 能力的 stage 可以在运行时指派或交接执行者；dock 阶段的执行者经 `selectStageDockSupplier` 一次性选定。合约最终用 `stage -> supplierId` 指派、`accountOf(supplierId)` 与 EIP-712 签名决定 signal 是否被接受。
+Executor 是订单运行时的执行绑定：静态秩序可以声明默认 executor；具备 stage supplier patch 能力的 stage 可以在运行时指派或交接执行者；外围跨秩序协作由 `UVPDockController` 作为普通注册供应商被指派承接。合约最终用 `stage -> supplierId` 指派、`accountOf(supplierId)` 与 EIP-712 签名决定 signal 是否被接受。
 
 ## Store 中也会再次出现 Zhixu、凝结核和 Supplier
 
@@ -95,9 +95,9 @@ Executor 是订单运行时的执行绑定：静态秩序可以声明默认 exec
 - Relayer 可以代付或转发交易，但不能替参与方生成业务签名。
 - Supplier identity（材料审核）与链上执行权分层：发信权只由 source 阶段 assigned supplier account 承载，没有订单级 signal 授权表。
 - Stage supplier patch 与阶段文件写入只影响单个 Order，Plan 保持静态版本。
-- 跨秩序协作由 B 侧独立 `kind: Dock` 静态声明（`from`/`to`/`signalMap`）承载：挂接 stage 以 `supplierType: dock` 声明 dock 执行者并一次性选定，binding 由该 stage 的 `dock_link` 文件项确定，A/B 时间窗内 `pokeDockBinding` 逐 output 发射 B 侧信号。
+- 跨秩序协作由双轨共享的外围控制器规格 `kind: Dock`（`from`/`to`/`signalMap`）承载：协议内核不含 `supplierType: dock` 或内核态 `dock_link`，外围 `UVPDockController` 自注册为供应商，经 `bindLink` 绑定具体 A/B 订单后，在 A/B 窗口满足时以常规 assigned supplier account 经 `UVPStateMachine.submitSignal` 发射 B 侧信号。
 - 带 `emitReady=true` 的 receive Hook Ready 打开可处理任务；链上订单经唯一出生入口 `submitSignal(orderId=0)` 创建，并按 `(planId, orderId)` 解析。
-- 阶段文件映射（`fileResources` 声明 + `UVPFileResourceModule` 的 `StageFile{key,payload}`）承载文件引用，业务文件明文留在链下。
+- 阶段文件映射（`fileResources` 声明 + `UVPStateMachine` 直接存储的 `StageFile{key,payload}`）承载文件引用，业务文件明文留在链下。
 - Store metadata 组织对象与目录；plan/supplier identity 来自 registry events。
 - Store admin 负责平台 workflow；凝结核负责秩序内部治理；Identity Registry operator 负责身份核验与 binding。
 - UVP Client 是执行者集成面，围绕状态机和 Product API 工作。

@@ -13,29 +13,31 @@ This page describes only the current code baseline. For concrete versions, the [
 
 | Area | Current capability |
 | --- | --- |
-| Core / compiler | The Rust core defines normative Hook semantics; the compiler emits deterministic HookPlan and EVM artifacts. |
-| Contracts | `UVPStateMachine` handles Plans, Orders, authorization, Signals, timers, and Hooks; modules registered at deployment time are frozen with that deployment. |
-| Identity Registry | `UVPIdentityRegistry` records offline subject-to-wallet bindings and supports binding revocation. |
-| Chain Services | Rebuilds Plan, Order, task, proof, identity, and deployment projections from chain events and carries off-chain workflow data. |
-| Store | Maintains Zhixu presentation, supplier profiles, search matching, recommendations, contact data, governance audit data, and other Store data. |
-| Order App / uvp-client | Participants read assigned tasks, prepare signatures, submit business actions, and inspect proofs. |
+| Core / compiler | The shared Rust core (`uvp-core`) defines normative Hook semantics and shared `analyze`; the TS compiler emits deterministic `uvp.hookPlan.v1`, `uvp.onchainHookPlan.v1`, and `uvp.dock.v1` artifacts. |
+| Contracts | 5 frozen core contracts: `UVPStateMachine` (linked with `UVPPlanRegistration` and `UVPSignalSubmission`, directly owning metadata verification and stage file storage) plus 2 frozen external module slots (`UVPStagePatchModule`, `UVPIdentityRegistry`); peripheral contracts (`UVPDockController`, `UVPStageTagAnchor`, `UVPComplianceAnchor`) compose outside the frozen core. |
+| Identity Registry | `UVPIdentityRegistry` owns only the supplier identity boundary (UUID SID minting, permanent 1:1 account binding, `SupplierRegistration` EIP-712/EIP-1271 relayed self-registration, and registrar-gated `pending`/`active`/`suspended`/`revoked` status); compliance disclosures live on peripheral `UVPComplianceAnchor`. |
+| Chain Services | Pure-TS, zero-Rust read-only chain indexer rebuilding normalized Postgres projections from contract events and serving `/chain/*` generic reads (including `/chain/suppliers`, `/chain/identity-state`, `/chain/docks*`, `/chain/dock-links/:linkId`) and ops routes, with no business write paths or Store coupling. |
+| Store | Standalone sibling repository (`../zhixu-store`) outside `uvp-eth`, maintaining off-chain Zhixu presentation, supplier profiles, search matching, recommendations, contact data, and governance audit records. |
+| uvp-client / external apps | `@uvp-eth/uvp-client` provides the browser-safe pure-chain SDK (`/core` including Multicall3 `readOrderAdmissibleSignals`, and `/chain-read`); user-facing Order App and vertical product frontends live in separate application repositories outside `uvp-eth`. |
 
 ## Current Boundaries
 
-- Plans are published through `UVPStateMachine`; Plan identity is determined jointly by the publisher and the committed content.
-- Orders store only the references, participants, and authorizations required for execution.
+- Plans are published permissionlessly through `UVPStateMachine` (publisher-signed `commitPlan` + permissionless `finalizePlan`); Plan identity is determined jointly by the publisher and the committed content.
+- Orders store only execution references, stage assignments, and stage file hashes — never business plaintext or escrow/custody state.
 - Supplier capability, tags, reputation, matching, and recommendations are off-chain Store data.
-- The Identity Registry only proves that some Registry recorded a subject/account binding; business authority comes from Plan capabilities together with explicit Order authorization.
+- `UVPIdentityRegistry` only records each supplier's UUID SID, permanent 1:1 wallet binding, and status; business submission authority comes from Plan capabilities (`capabilitiesRoot`) together with the stage's assigned active supplier account.
 - Chain events are replayable; Store names, contact details, search data, and workflow state need independent persistence and backups.
-- `uvp-order-app` already has an independent participant-app boundary, but it has not yet been fully proven by a real task flow through the same Base Sepolia Product API.
+- Vertical business contracts (such as escrow/settlement adapters), product BFFs, and end-user UIs live in external application repositories outside `uvp-eth`.
 
 ## Verification Entries
 
 ```bash
 pnpm check
 pnpm verify:protocol-freeze
+pnpm verify:version-truth
+pnpm verify:docs-hygiene
 pnpm no-spend:safety
 pnpm -r --if-present --workspace-concurrency=1 run test
 ```
 
-Contract tests run as `forge test` inside `uvp-protocol/contracts/uvp-contracts`. Store/Product frontends are maintained by application repositories; this repository's `zhixu-store/registry` is library-only.
+Contract tests run via `pnpm contracts:test` (covering `uvp-contracts`, `uvp-dock`, and `uvp-periphery`). Store and product applications live in separate repositories outside `uvp-eth`.

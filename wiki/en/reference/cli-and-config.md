@@ -13,78 +13,22 @@ status: verified
 pnpm check
 pnpm test
 pnpm build
-pnpm lint
 pnpm verify:protocol-freeze
+pnpm verify:version-truth
+pnpm verify:docs-hygiene
 ```
-
-## uvp-client CLI
-
-See [UVP Client](../concepts/apps/uvp-client.md) for the full model. The CLI only covers executor commands: wallet, faucet, doctor, chain-once, chain-watch, chain-signal.
-
-```bash
-pnpm --filter @uvp-eth/uvp-client cli -- --help
-```
-
-Create or inspect a wallet:
-
-```bash
-pnpm --filter @uvp-eth/uvp-client cli -- wallet new --env-file .env.local
-pnpm --filter @uvp-eth/uvp-client cli -- wallet address \
-  --private-key-env UVP_ETH_DEPLOYER_PRIVATE_KEY
-```
-
-Non-spending doctor (config, RPC chain id/head, contract code, signer; exits 1 on failure):
-
-```bash
-pnpm --filter @uvp-eth/uvp-client cli -- doctor \
-  --config uvp-client/package/fixtures/state-machine-executor.config.json \
-  --rpc-url http://127.0.0.1:8545 \
-  --chain-id 31337 \
-  --state-machine 0x0000000000000000000000000000000000000001
-```
-
-Chain watcher dry-run (`--dry-run` only rehearses scanning and building; nothing is submitted). The example config declares `stateMachines[]`, so `--state-machine` is omitted — passing both is rejected because the scan set must be declared in one place:
-
-```bash
-pnpm --filter @uvp-eth/uvp-client cli -- chain-once \
-  --rpc-url http://127.0.0.1:8545 \
-  --chain-id 31337 \
-  --config uvp-client/package/fixtures/state-machine-executor.config.json \
-  --wallet-address 0x0000000000000000000000000000000000000002 \
-  --dry-run
-```
-
-A single signal:
-
-```bash
-pnpm --filter @uvp-eth/uvp-client cli -- chain-signal \
-  --rpc-url http://127.0.0.1:8545 \
-  --state-machine 0x0000000000000000000000000000000000000001 \
-  --chain-id 31337 \
-  --plan-id 0x2222222222222222222222222222222222222222222222222222222222222222 \
-  --order-id 0x1111111111111111111111111111111111111111111111111111111111111111 \
-  --source slot-a \
-  --stage exec.main \
-  --signal-name cmp \
-  --payload-hash 0x3333333333333333333333333333333333333333333333333333333333333333 \
-  --wallet-address 0x0000000000000000000000000000000000000002 \
-  --dry-run
-```
-
-Exit codes: `chain-once`/`chain-watch` exit 1 when a scan carries a non-benign error or a job ends failed/dead_letter. Job retry/dead-letter/revive are SDK functions (`retryStateMachineJob`, `deadLetterStateMachineJob`, `reviveStateMachineJob`), not CLI subcommands.
 
 ## uvp-client entries
 
+See [UVP Client](../concepts/apps/uvp-client.md) for the full model. `@uvp-eth/uvp-client` is a browser-safe pure-chain client SDK exporting only two entrypoints (there is no `uvp-client/node` or server-only entry):
+
 ```ts
 import { ... } from '@uvp-eth/uvp-client/core';
-import { ... } from '@uvp-eth/uvp-client/browser';
-import { ... } from '@uvp-eth/uvp-client/headless';
+import { ... } from '@uvp-eth/uvp-client/chain-read';
 ```
 
-- `core`: transport/auth, chain target, signal build/decode/submit, validation, evidence.
-- `browser`: Product V3 client, EIP-1193 signing, session/deadline/format, typed-data verification; the host injects provider and session.
-- `headless`: private-key wallet, watcher/job store, doctor.
-- `cli`: `buildProgram`/`main` (bin `uvp-client`).
+- `core`: chain target configuration, contract read/write helpers, signal and stage-file build/sign/submit, peripheral contract helpers, and Multicall3 `readOrderAdmissibleSignals` reading on-chain `UVPStateMachine.signalAdmissionVerdict`.
+- `chain-read`: browser-safe client and wire DTO decoding for `uvp-chain-services` `/chain/*` generic read endpoints.
 
 ## chain-services Storage
 

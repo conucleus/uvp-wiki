@@ -15,8 +15,8 @@ The Store APIs are the workbench surfaces used by the nucleus, Store operators, 
 | --- | --- |
 | Store workbench and Supplier directory | Application side (Store BFF and workflow storage) |
 | Dock declaration editing and trial-pairing records | Application side; compile validation and artifact identity follow uvp-core `analyzeDock` / `uvp.dock.v1` |
-| Governance review and identity binding register/revoke requests | The application side organizes material and initiates requests; the recorded result is expressed by `UVPIdentityRegistry` events |
-| Chain projections and chain reads | chain-services: `src/indexer/`, `src/projection/`, `src/api/routes/chain-read.ts`, `src/api/routes/identity-bindings.ts` |
+| Governance review and supplier status / compliance anchoring | The application side organizes material and initiates requests; supplier SID and status are expressed by `UVPIdentityRegistry` events, and disclosure commitments by peripheral `UVPComplianceAnchor` events |
+| Chain projections and chain reads | chain-services: `src/indexer/`, `src/projection/`, `src/api/routes/chain-read.ts`, `src/api/routes/chain-plans-docks.ts`, `src/api/routes/chain-suppliers.ts` (`/chain/suppliers*`, `/chain/identity-state`) |
 
 ## Store Console
 
@@ -61,5 +61,5 @@ Store review material
 - Store review is platform workflow; trust publication is determined by registry events.
 - Store tag/search ranking is catalog and operational semantics; fairness judgments rely on nucleus material and Store or external-institution material review.
 - Contact/notification success is contact state; fulfillment completion is determined by signal/proof.
-- Dock declarations and trial-pairing records are off-chain material; the formal relation is read from `registerDock`, `StageDockSupplierSelected`, the `dock_link` file record, and `DockOutputSubmitted`.
+- Dock declarations and trial-pairing records are off-chain material; the formal relation is read from peripheral `UVPDockController`'s `DockRegistered`, `DockLinkBound`, and `DockOutputSubmitted`.
 - The Store audit trail records platform activity; on-chain proof is displayed separately.

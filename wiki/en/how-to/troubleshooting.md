@@ -59,7 +59,7 @@ Check:
 - whether a duplicate signal was handled first-writer-wins;
 - whether the timer has reached its due time;
 - whether a negative condition canceled the hook;
-- whether the statemachine oracle fixture needs a synchronized update.
+- whether the `hook-core` replay oracle fixture needs a synchronized update.
 
 ## Product API Returns Empty Results or `detail_unavailable`
 

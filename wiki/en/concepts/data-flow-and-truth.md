@@ -23,12 +23,13 @@ The main data flow advances along "compiled artifacts -> Plan registration -> or
 | Whether a hook is waiting, ready, or cancelled | `HookStatusChanged` and `HookReady`. |
 | Whether a timer was poked | `TimerPoked`. |
 | Whether a Plan is usable | The publisher signature plus `PlanCommitted` / `PlanFinalized`. |
-| Which real-world subject a wallet maps to | `UVPIdentityRegistry` binding/revocation events; capability judgment remains with Store. |
-| Whether a deployment version is active | `UVPDeploymentRegistry` cutover events. |
+| Supplier SID, account binding, and active status | `UVPIdentityRegistry`'s `SupplierRegistered` / `SupplierStatusChanged` events; capability judgment remains with an off-chain Store. |
+| Blinded disclosure commitments and attestation revocations | Peripheral `UVPComplianceAnchor`'s `DisclosureRootAnchored` / `DisclosureCommitted` / `AttestationRevoked` events. |
 | Whether the stage supplier changed | Stage Patch Module's `StageSupplierPatchApplied` and the StateMachine's `StageSupplierAssigned`. |
-| Whether the stage file map was updated | `StageFileWritten`. |
-| Whether the Dock declaration is registered and the dock executor selected | `UVPDockRegistry`'s `DockRegistered`; `StageDockSupplierSelected` (selected once on the attach stage). |
-| Whether a dock binding is established / emitted | `DockBindingPoked` (A/B windows and binding) and `DockOutputSubmitted` (B-side output facts carrying the binding id). |
+| Whether the stage file map was updated | `UVPStateMachine`'s `StageFileWritten`. |
+| Whether a Dock template is registered and a DockLink bound | Peripheral `UVPDockController`'s `DockRegistered` and `DockLinkBound`. |
+| Whether Dock outputs were reconciled / emitted | `UVPDockController`'s `DockLinkReconciled`, `DockOutputSubmitted`, and `DockOutputDeferred`. |
+| Whether stage tags were set | Peripheral `UVPStageTagAnchor`'s `StageTagSet`. |
 
 ## Cacheable but Must Be Rebuildable
 
@@ -37,9 +38,9 @@ The main data flow advances along "compiled artifacts -> Plan registration -> or
 | `StateMachineOrderProjection` | Rebuilt from state-machine events. |
 | `StateMachineTaskProjection` | Rebuilt from `HookReady`, assigned suppliers, stage supplier patches / stage file writes, and signal events. |
 | Product proof rows | Generated from event provenance. |
-| Supplier identity projection | Rebuilt from Identity Registry events. |
-| Stage patch and dock binding projections | Rebuilt from the `StageSupplierPatchApplied`, `StageFileWritten`, `StageDockSupplierSelected`, `DockBindingPoked`, and `DockOutputSubmitted` event families. |
-| Store catalog state | May merge metadata; Plan publication and identity-binding status must come from chain events. |
+| Supplier identity projection | Rebuilt from `UVPIdentityRegistry` and `UVPComplianceAnchor` events (`/chain/suppliers`, `/chain/identity-state`). |
+| Stage patch and dock link projections | Rebuilt from the `StageSupplierPatchApplied`, `StageFileWritten`, `DockRegistered`, `DockLinkBound`, and `DockOutputSubmitted` event families. |
+| Store catalog state | May merge metadata; Plan publication and supplier registration status must come from chain events. |
 
 ## Operational Aids Only
 

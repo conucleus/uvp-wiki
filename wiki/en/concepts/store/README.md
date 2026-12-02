@@ -8,10 +8,10 @@ status: retired
 
 # Zhixu Store (retired)
 
-The Store/workbench frontend is removed; `zhixu-store/registry/` now provides only the `@uvp-eth/zhixu-registry` data layer:
+The Store workbench and off-chain registry live in the standalone sibling repository `../zhixu-store` (outside `uvp-eth`); its `@uvp-eth/zhixu-registry` package provides only an off-chain data registration layer:
 
-- records `ZhixuRecord` (planId/planHash, descriptor, schemaHash, version, registeredBy signature) ; it does not do wallet identity claims (identity bindings belong to `UVPIdentityRegistry`).
+- records `ZhixuRecord` (planId/planHash, descriptor, schemaHash, version, registeredBy signature); does not handle on-chain execution identity (supplier identity belongs to `UVPIdentityRegistry`, and blinded compliance anchoring belongs to peripheral `UVPComplianceAnchor`).
 - permissionless writes; no allowlist, review, recommendation, ranking, supplier workflow, or KYC;
-- registration is not endorsement; identity claims do not participate in order authorization, which stays with on-chain plan/slot/signal facts.
+- registration is not endorsement; it never participates in on-chain order authorization, which stays with `UVPStateMachine` and `UVPIdentityRegistry`.
 
 See the [module map](../../reference/module-map.md) and [protocol boundaries](../protocol-boundaries.md).

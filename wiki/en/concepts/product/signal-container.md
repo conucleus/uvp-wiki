@@ -43,11 +43,11 @@ These fields can be derived from the existing `ProductTaskDTO`, prepare/submit A
 
 ## Product API mapping
 
-Product-side prepare/submit endpoints are maintained by the used-car application backend (the application `app-contract` is the single path source); this repository does not verify endpoint names. The protocol-side submission surfaces are fixed:
+Product-side prepare/submit endpoints are maintained by external standalone application backends (`uvp-eth` does not verify application endpoint names). The protocol-side submission surfaces are fixed:
 
 - Ordinary signal: `submitSignal` (submitter must be the assigned supplier account; with an empty signature `msg.sender == submitter`, with a non-empty signature `msg.sender` is only a relayer).
-- Stage supplier patch: `UVPStagePatchModule`'s `StageSupplierPatch` typed data → `applyStageSupplierPatchFor` (domain `stageSupplierPatch` 1, with `previousSupplierId` distinguishing assign/handoff).
-- Stage file write: submitted as `files: StageFile[]` on `submitSignal` (`signalId == 0` is a pure file write) and applied by `UVPFileResourceModule.applyStageFiles` with same-key overwrite.
+- Stage supplier patch: `UVPStagePatchModule`'s `StageSupplierPatch` typed data → `applyStageSupplierPatchFor` (domain `UVPStagePatchModule` `1`, with `previousSupplierId` distinguishing assign/handoff).
+- Stage file write: submitted as `files: StageFile[]` and `fileWriterProof` on `submitSignal` (`signalId == 0` is a pure file write) and written directly by `UVPStateMachine` (via the `UVPSignalSubmission` linked library) with same-key overwrite.
 
 ## Security rules
 
@@ -61,7 +61,7 @@ Product-side prepare/submit endpoints are maintained by the used-car application
 
 ## Meaning for UVP Client and MCP
 
-The uvp-client/browser Product V3 client, headless tools, and future MCP tools should consume signal containers so AI or enterprise systems do not need to understand HookReady, ABI, and event topics directly. Tools can list tasks, fetch containers, prepare evidence, sign, submit, and read proof; order authorization still comes from the state machine.
+Application frontends, enterprise scripts, and future MCP tools built on `@uvp-eth/uvp-client` (`/core` and `/chain-read`) can consume application-layer signal containers so AI or enterprise systems do not need to understand HookReady, ABI, and event topics directly. Tools can list tasks, fetch containers, prepare evidence, sign, submit, and read proof; stage submission authority still comes from `UVPStateMachine` and `UVPIdentityRegistry`.
 
 ## Related Pages
 

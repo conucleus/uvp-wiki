@@ -70,23 +70,22 @@ flowchart LR
 | 层 | 代码入口 | 负责什么 | 不能负责什么 |
 | --- | --- | --- | --- |
 | 语义和编译 | `uvp-protocol/packages/hook-core/`、`uvp-protocol/packages/compiler/` | 解析 Zhixu、求值 Hook 语义、生成 deterministic artifact 和 hash。 | 注册订单、保存业务证据明文、替参与者签名。 |
-| 链上事实 | `uvp-protocol/contracts/uvp-contracts/` | Plan、Order、Signal、Hook、身份绑定、deployment cutover 的事实记录。 | Product 展示、Store workflow、私有文件存储。 |
-| 服务层（可重建） | `uvp-chain-services/service/`、`uvp-protocol/packages/chain-read-contract/` | chain indexer、projection、generic read API、可选 relay、proof verifier，以及各产品共享的 DTO contract。 | 成为 plan/order/signal/trust 的事实源，或生成业务签名。 |
-| 产品表面 | `uvp-order-app/app/`、`zhixu-store/registry/` | 把链上事实翻译成订单、任务、proof；registry 只登记自述与身份声明。 | 改写合约事实、绕过 assigned supplier 发信权。 |
-| 公共客户端 | `uvp-client/package/` | core/browser/headless SDK 与执行者 CLI：transport、Product V3 client、EIP-1193 签名、watcher、signal build/submit。 | 托管默认私钥、替业务方承担签名责任。 |
+| 链上事实 | `uvp-protocol/contracts/uvp-contracts/`、`uvp-dock/`、`uvp-periphery/` | Plan、Order、Signal、Hook、供应商身份注册以及外围 Dock/标签/合规锚点的事实记录。 | Product 展示、Store workflow、私有文件存储。 |
+| 服务层（可重建） | `uvp-chain-services/service/`、`uvp-protocol/packages/chain-read-contract/` | 纯 TS、零 Rust 链上只读 indexer、规范化 Postgres 投影、`/chain/*` 通用链读 API（含 `/chain/suppliers`、`/chain/identity-state`）与运维端点。 | 成为 plan/order/signal/trust 的事实源，耦合 Store/业务后端，或生成业务签名。 |
+| 外部产品表面与 Store | 独立应用仓、独立姊妹仓 `../zhixu-store` | 把链上事实翻译成订单、任务、proof 与商店目录；`zhixu-store` 独立于 `uvp-eth`。 | 改写合约事实、绕过 assigned supplier 发信权。 |
+| 公共客户端 | `uvp-client/package/` | 浏览器安全纯链 SDK：`/core`（含 Multicall3 `readOrderAdmissibleSignals`）与 `/chain-read`。 | Node 专有入口、托管默认私钥、替业务方承担签名责任。 |
 | 部署和证据 | `uvp-deploy/` | release `deploy/`：address manifest、release record、compatibility matrix、staging gate；QA `qa/`：Anvil/Base Sepolia rehearsal、chaos。 | 重新定义协议语义或隐藏失败证据。 |
 
 ## 组件总线
 
 | 层 | 代码入口 | 事实或接口 |
 | --- | --- | --- |
-| DSL/语义 | `uvp-core/`、`uvp-protocol/packages/hook-core/`、`uvp-protocol/packages/compiler/` | Hook expression、HookPlan、OnchainHookPlan、planId/planHash。 |
-| 链上执行 | `uvp-protocol/contracts/uvp-contracts/` | ABI、events、EIP-712 domain、`UVPStateMachine`、modules、`UVPIdentityRegistry`。 |
-| Replay/reference | `uvp-protocol/packages/statemachine/` | reference reducer、event replay、runtime semantic tests。 |
-| Bindings | `uvp-protocol/packages/protocol-bindings/` | browser-safe ABI、typed-data builders、hash helpers、calldata builders。 |
-| 服务层 | `uvp-chain-services/service/`、`uvp-protocol/packages/chain-read-contract/` | 可 fork 的 chain indexer、projection、generic read API、可选 relay、proof verifier；Product order/task/proof DTO。 |
-| Product surfaces | `uvp-order-app/app/`、`zhixu-store/registry/` | participant order/task UI、proof display；registry data layer。 |
-| Public client | `uvp-client/package/` | core/browser/headless SDK + executor CLI。 |
+| DSL/语义 | `uvp-core/`（Git 子模块）、`uvp-protocol/packages/hook-core/`、`uvp-protocol/packages/compiler/` | Hook expression、HookPlan、OnchainHookPlan、planId/planHash 与链事件重放 oracle（`replayChainEvents` / `compareChainEvents`）。 |
+| 链上执行 | `uvp-protocol/contracts/uvp-contracts/`、`uvp-dock/`、`uvp-periphery/` | ABI、events、EIP-712 domain、5 个冻结核心合约与 3 个独立外围合约。 |
+| Bindings | `uvp-protocol/packages/protocol-bindings/` | browser-safe ABI、EIP-712 typed-data builders、Merkle proof、canonical JSON / evidence hashing、calldata builders。 |
+| 服务层 | `uvp-chain-services/service/`、`uvp-protocol/packages/chain-read-contract/`、`packages/service-runtime/` | 纯 TS 只读 chain indexer、可重建 Postgres 投影、`/chain/*` 通用链读与运维端点。 |
+| 外部应用与 Store | 独立姊妹仓 `../zhixu-store` 与外部应用仓 | 秩序商店数据层、参与者订单/任务 UI、proof 展示与垂直资金适配。 |
+| Public client | `uvp-client/package/` | 浏览器安全 SDK（`/core`、`/chain-read`）。 |
 | Deploy/evidence | `uvp-deploy/` | 部署域按车道：release `deploy/`（manifests/records/matrix）、QA `qa/`（Anvil harness、chaos）、ops `ops/`（console、runbooks）。 |
 
 ## 子页
@@ -96,7 +95,7 @@ flowchart LR
 | [数据流与事实源](data-flow-and-truth.md) | 哪些状态必须来自链上，哪些只是可重建投影或操作辅助。 |
 | [Plan 与订单生命周期](lifecycle.md) | 从 Zhixu 编译、Plan 发布到订单注册与投影的完整生命周期。 |
 | [Compiler 与 Hook Core](compiler-and-hooks.md) | DSL 解析、Hook 语义、确定性编译产物和必须守住的编译语义。 |
-| [Contracts 与 Registries](contracts-and-registries.md) | StateMachine、Identity Registry 和 Deployment Registry 的边界。 |
+| [Contracts 与 Registries](contracts-and-registries.md) | 5 个冻结核心合约（StateMachine、链接库与模块槽）及 3 个外围合约的边界。 |
 | [Product BFF](product-bff.md) | 订单 draft、invite、参与方确认、授权构建和注册提交工作流。 |
 | [应用适配与部署](periphery-and-deploy.md) | 应用仓 adapter、demo 和部署记录如何围绕核心协议运行。 |
 

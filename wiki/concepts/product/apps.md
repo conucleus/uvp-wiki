@@ -13,9 +13,9 @@ Order App 与 uvp-client 站在不同用户位置消费同一套链上事实；`
 
 | 表面 | 一句话定位 | 详见 |
 | --- | --- | --- |
-| zhixu-registry | permissionless 的 ZhixuRecord 登记数据层：只存自述、签名与 opaque refs，无 UI、无审核、无推荐。 | [zhixu-registry](../../reference/module-map.md) |
-| Order App | 普通参与者的任务工具：待办、提交确认、证据指纹、链上证明、readiness。 | [Order App](../apps/order-app.md) |
-| uvp-client | 公共客户端四入口：`browser` 供宿主注入钱包消费 Product DTO；`headless`/`cli` 供脚本与 chain executor 走 watcher/signal。 | [UVP Client](../apps/uvp-client.md)、[Order App 与 UVP Client](../apps/order-app-vs-uvp-client.md) |
+| `zhixu-store` | 位于 `uvp-eth` 之外的独立姊妹仓（`../zhixu-store`），承载链下目录、资料登记与运营工作流。 | [模块地图](../../reference/module-map.md) |
+| Order App | 外部应用仓中面向普通参与者的任务前端：待办、提交确认、证据指纹、链上证明、readiness。 | [Order App](../apps/order-app.md) |
+| `@uvp-eth/uvp-client` | 浏览器安全的纯链客户端 SDK，仅暴露两个入口：`/core`（合约读写、EIP-712、Multicall3 `readOrderAdmissibleSignals`）与 `/chain-read`（`/chain/*` 只读 HTTP 客户端）。 | [UVP Client](../apps/uvp-client.md)、[Order App 与 UVP Client](../apps/order-app-vs-uvp-client.md) |
 
 共同底线：不拥有订单状态，授权钱包签名才是业务动作。registry 记录不能替代 `PlanRegistered`、`SignalSubmitted` 或 Identity Registry，也不能替参与方生成业务签名。
 

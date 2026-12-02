@@ -7,35 +7,33 @@ status: verified
 
 # Module Map
 
-## Public Repositories
+## Repository Boundaries
 
-| Repository | Module | Responsibility |
+`uvp-eth` is a single monorepo with only one Git submodule (`uvp-core/`). `zhixu-store` (`../zhixu-store`), `uvp-wiki` (`../uvp-wiki`), and vertical application repositories live outside `uvp-eth` as standalone sibling repositories.
+
+| Repository | Location | Responsibility |
 | --- | --- | --- |
-| [uvp-core](https://github.com/conucleus/uvp-core) | `uvp-core/` | Rust canonical semantics core, golden corpus, CLI/FFI/N-API adapters. |
-| [uvp-protocol](https://github.com/conucleus/uvp-protocol) | `uvp-protocol/` | Compiler, HookPlan, state-machine reference, contracts, ABI/EIP-712, chain-read contract. |
-| [uvp-chain-services](https://github.com/conucleus/uvp-chain-services) | `uvp-chain-services/` | Chain indexer, projection, generic read API, optional relay, proof verifier, chain health. |
-| [zhixu-store](https://github.com/conucleus/zhixu-store) | `zhixu-store/` | Hosts `@uvp-eth/zhixu-registry`: permissionless ZhixuRecord registration data layer (no UI, no review). |
-| [uvp-order-app](https://github.com/conucleus/uvp-order-app) | `uvp-order-app/` | Single participant flow: wallet session, order draft/invite/finalize, order room. |
-| [uvp-client](https://github.com/conucleus/uvp-client) | `uvp-client/` | Four public client entries (core/browser/headless/cli): transport, browser wallet client, EIP-1193 wallet, watcher, executor CLI. |
+| [uvp-core](https://github.com/conucleus/uvp-core) | `uvp-core/` (Git submodule) | Rust canonical semantics core, golden corpus, CLI/FFI/N-API adapters. |
+| `uvp-eth` | Monorepo root | Protocol contracts (core + periphery), compiler, hook-core, protocol-bindings, chain-read-contract, service-runtime, chain-services, uvp-client, deploy/qa/ops. |
+| [zhixu-store](https://github.com/conucleus/zhixu-store) | Standalone sibling `../zhixu-store` | Off-chain Zhixu Store and registry data layer (independent of `uvp-eth`; does not participate in on-chain execution authority). |
+| [uvp-wiki](https://github.com/conucleus/uvp-wiki) | Standalone sibling `../uvp-wiki` | Public static documentation site. |
 
 ## Workspace Modules
 
 | Path | Package | Responsibility | Not responsible for |
 | --- | --- | --- | --- |
-| `uvp-core/crates/uvp-node` | `@conucleus/uvp-core-node` | Versioned Node native artifact of the Rust semantic core | Product API, DB, RPC |
-| `uvp-protocol/packages/hook-core` | `@uvp-eth/hook-core` | The only TS core adapter, version assertions, product-side Hook API | Independent semantics, DB, Solidity |
+| `uvp-core/crates/uvp-node` | `@conucleus/uvp-core-node` | Versioned Node native artifact of the Rust semantic core | Application API, DB, RPC |
+| `uvp-protocol/packages/hook-core` | `@uvp-eth/hook-core` | The only TS core adapter, version assertions, and chain-event replay oracle (`replayChainEvents` / `compareChainEvents`) | Independent semantics, DB, Solidity |
 | `uvp-protocol/packages/compiler` | `@uvp-eth/compiler` | Zhixu compiler, OnchainHookPlan, commitPlan/finalizePlan registration parameters | Hook runtime execution |
-| `uvp-protocol/packages/statemachine` | `@uvp-eth/statemachine` | Offline chain-event replay oracle | Contract authorization, HTTP dispatch |
-| `uvp-protocol/packages/canonical-json` | `@uvp-eth/canonical-json` | Canonical JSON/hash primitives, single implementation | Domain hashes, business rules |
-| `uvp-protocol/packages/chain-read-contract` | `@uvp-eth/chain-read-contract` | Single source for `/chain/*` wire DTOs and runtime decoders | Business DTOs, DB/projection internal models |
-| `uvp-protocol/packages/service-runtime` | `@uvp-eth/service-runtime` | Shared Node service primitives (address/hex, display, log redaction, JSON bigint, PG row) | Business rules, protocol semantics |
-| `uvp-protocol/packages/protocol-bindings` | `@uvp-eth/protocol-bindings` | ABI, EIP-712, calldata, hash helpers | Private keys, env, watcher, tx submit |
-| `uvp-protocol/contracts/uvp-contracts` | Foundry project | Solidity contracts, ABI fixtures, contract tests | Backend service code |
-| `uvp-chain-services/service` | `@uvp-eth/chain-services` | Chain indexer, projection, generic read API, optional relay, proof verifier; see [Chain Services](../concepts/services/chain-services.md) | Protocol fact source, order/Store business authority |
-| `zhixu-store/registry` | `@uvp-eth/zhixu-registry` | ZhixuRecord registration data layer (permissionless, no review) | Store/UI, order authorization, KYC, identity registry |
-| `uvp-order-app/app` | `@uvp-eth/order-app` | Single participant flow (order draft/invite/accept/room) | Order-state ownership, escrowed funds |
-| `uvp-client/package` | `@uvp-eth/uvp-client` | core/browser/headless SDK entries + executor CLI (watch/signal/doctor/wallet) | Privileged backend truth, server |
-| `uvp-deploy/deploy` | `@uvp-eth/deploy` | Release lane: deploy scripts, manifests, compatibility matrix, release records | External deploy repo (see `uvp-deploy` workspace) |
+| `uvp-protocol/packages/protocol-bindings` | `@uvp-eth/protocol-bindings` | Browser-safe ABI, EIP-712, Merkle proofs, calldata builders, canonical JSON / evidence hashing | Private keys, env, watcher, tx submit |
+| `uvp-protocol/packages/chain-read-contract` | `@uvp-eth/chain-read-contract` | Single source for neutral `/chain/*` wire DTOs and runtime decoders | Business DTOs, DB/projection internal models |
+| `packages/service-runtime` | `@uvp-eth/service-runtime` | Shared Node service primitives (address/hex, display, log redaction, JSON bigint, PG row), outside the protocol layer | Business rules, protocol semantics |
+| `uvp-protocol/contracts/uvp-contracts` | Foundry project | 5 frozen core Solidity contracts (`UVPStateMachine`, `UVPPlanRegistration`, `UVPSignalSubmission`, `UVPStagePatchModule`, `UVPIdentityRegistry`), ABI fixtures, contract tests | Backend service code |
+| `uvp-protocol/contracts/uvp-dock` | Foundry project | Standalone peripheral `UVPDockController`, ABI fixtures, Foundry tests | Core state-machine storage |
+| `uvp-protocol/contracts/uvp-periphery` | Foundry project | Standalone peripheral anchor contracts (`UVPStageTagAnchor`, `UVPComplianceAnchor`), ABI fixtures, Foundry tests | Core state-machine storage, vertical escrow |
+| `uvp-chain-services/service` | `@uvp-eth/chain-services` | Pure-TS, zero-Rust on-chain read-only indexer, rebuildable relational Postgres projection, `/chain/*` generic read API (including `/chain/suppliers`, `/chain/identity-state`), and ops endpoints; see [Chain Services](../concepts/services/chain-services.md) | Protocol fact source, business backend, or Store coupling |
+| `uvp-client/package` | `@uvp-eth/uvp-client` | Browser-safe pure-chain client SDK: `/core` (including Multicall3 `readOrderAdmissibleSignals`) and `/chain-read` | Node-only entrypoints, privileged backend truth |
+| `uvp-deploy/deploy` | `@uvp-eth/deploy` | Release lane: deploy scripts, manifests, compatibility matrix, release records | External deploy repo |
 | `uvp-deploy/qa` | `@uvp-eth/deploy-qa` | QA lane: local Anvil harness, chaos driver, wrapper checks | Release records, protocol runtime |
 | `uvp-deploy/ops/console-web` | `@uvp-eth/ops-console-web` | Operator console prototype | Protocol runtime |
 
@@ -46,10 +44,9 @@ status: verified
 ```text
 uvp-core/crates/uvp-node
 uvp-protocol/packages/*
+packages/service-runtime
 uvp-chain-services/service
 uvp-client/package
-uvp-order-app/app
-zhixu-store/registry
 uvp-deploy/deploy
 uvp-deploy/qa
 uvp-deploy/ops/*
@@ -57,8 +54,8 @@ uvp-deploy/ops/*
 
 ## Important Documentation Sources
 
-- `README.md`: repository state and current MVP.
-- Some submodules have their own AGENTS.md (e.g. `uvp-protocol/AGENTS.md`).
-- `docs/IMPLEMENTATION_TRACE.md`: current implementation boundaries.
+- `AGENTS.md`: repository boundaries, module map, and acceptance bar.
+- `uvp-chain.md`: canonical chain-track protocol implementation spec.
+- `uvp-core/docs/zhixu-dsl-grammar.md` and `uvp-core/docs/cross-track-matrix.md`: single-source shared DSL grammar manual and two-track matrix.
 - `uvp-deploy/deploy/releases/`: release records.
 - Each module's `README.md`: local run commands and boundaries.

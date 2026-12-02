@@ -62,9 +62,9 @@ This key enters Product proof rows, helping users confirm "which event, on which
 | `SignalSubmitted` | Save the signal and mark matching tasks submitted. |
 | `StageSupplierPatchApplied` | Save the supplier assignment and update the target stage task's assignee. |
 | `StageFileWritten` | Save each stage file-map key write, replayed in log order. |
-| `DockRegistered` | Record the static Dock (outputs, atoms, A-window program) for chain-read projections. |
-| `StageDockSupplierSelected` | Save the one-time dock supplier selection (target stage, dkid, supplierId, selector). |
-| `DockBindingPoked` / `DockOutputSubmitted` | Save binding window evaluation and per-output emission facts; binding identity is `bindingId`. |
+| `DockRegistered` | Record the static Dock on peripheral `UVPDockController` (outputs, atoms, A-window program) for `/chain/docks*` projections. |
+| `DockLinkBound` | Save a unidirectional `DockLink` bound on peripheral `UVPDockController` (`linkId`, dkid, A/B orders, target stage). |
+| `DockLinkReconciled` / `DockOutputSubmitted` / `DockOutputDeferred` | Save `reconcile`/`reconcileOutput` window evaluation and per-output emission or deferral facts; link identity is `linkId`. |
 | `StageSupplierAssigned` | Add supplier assignment activation proof. |
 | `HookStatusChanged` | Update hook status and `dueAt`; cancel tasks when cancelled. |
 | `HookReady` | Create or open a task; the Order stays registered. |

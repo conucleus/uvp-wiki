@@ -7,9 +7,9 @@ status: verified
 
 # Product BFF and Submission Entries
 
-Product BFF means Product Backend-for-Frontend: the application-layer boundary of UVP's product write path. It converts user-comprehensible drafts, invites, task actions, and evidence fingerprints into verifiable birth submissions, typed data, signed submissions, and submission status. In this repository `@uvp-eth/chain-services` carries only the read-only chain projection and operations surface; the Product BFF is maintained by the used-car application backend.
+Product BFF means Product Backend-for-Frontend: the application-layer boundary of UVP's product write path. It converts user-comprehensible drafts, invites, task actions, and evidence fingerprints into verifiable birth submissions, typed data, signed submissions, and submission status. Inside `uvp-eth`, `@uvp-eth/chain-services` carries only the pure on-chain read-only projection and operations surface; Product BFFs live in external standalone application repositories.
 
-> Pending confirmation: the application backend's module paths and endpoint names are outside this repository's verification scope; consult the application implementation and API contract before citing them.
+> Pending confirmation: external application backend module paths and endpoint names are outside `uvp-eth`'s verification scope; consult the application implementation and API contract before citing them.
 
 ## Application-layer responsibilities
 
@@ -47,7 +47,7 @@ After an order is born, participants or executors submit business signals throug
 Order-level patches split into two classes with different signing surfaces and checks:
 
 - stage supplier patch: `UVPStagePatchModule`'s `StageSupplierPatch` typed data (domain `stageSupplierPatch` 1, with `previousSupplierId` distinguishing assign/handoff); the signed entry `applyStageSupplierPatchFor` carries the selector and previous supplier signatures, `bindingProof`, and `candidateProof`. When the patch takes effect it only changes `stage -> supplierId`; it writes no authorization set.
-- stage file write: there is no separate typed data; it is submitted with `submitSignal`'s `files: StageFile[]` (`signalId == 0` is a pure file write), and `UVPFileResourceModule.applyStageFiles` overwrites the same key. Write authority comes from the target/writer stage's assigned supplier account and the `fileWriters` allowlist.
+- stage file write: there is no separate typed data; it is submitted with `submitSignal`'s `files: StageFile[]` and `fileWriterProof` (`signalId == 0` is a pure file write), written directly by `UVPStateMachine` (via the `UVPSignalSubmission` linked library) with same-key overwrite. Write authority comes from the target/writer stage's assigned supplier account and the `capabilitiesRoot` membership proof derived from `fileWriteTargets`.
 
 The application backend owns product-side typed-data preparation and submission orchestration; for protocol fields and events see [Contracts and Events](../reference/contracts-and-events.md) and [Stage Overlay](state-machine/stage-overlay.md).
 

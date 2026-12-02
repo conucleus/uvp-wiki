@@ -7,7 +7,7 @@ status: verified
 
 # API Routes
 
-`src/api/routes/` is the entry point for Chain Services HTTP route modules. Routes are grouped by consumption surface: generic chain reads, identity bindings, diagnostics, ops, and explicit 410 responses for migrated business surfaces. For user-facing route documentation, see [Product API Endpoints](../../reference/product-api-endpoints.md).
+`src/api/routes/` is the entry point for Chain Services HTTP route modules. Routes are grouped by consumption surface: generic chain reads (orders, plans, Docks, suppliers and identity state), diagnostics, and ops — with zero Store or business coupling. For user-facing route documentation, see [Product API Endpoints](../../reference/product-api-endpoints.md).
 
 ## Route Module Ownership
 
@@ -15,11 +15,11 @@ The authoritative source is route registration under `uvp-chain-services/service
 
 | Route module | Ownership |
 | --- | --- |
-| `chain-read.ts` | `/chain/*` generic chain reads: orders, tasks, sync-state, snapshot (including the `stateMachineDockBindings` Dock binding projection with A/B window live enrichment), and plan admissions / triggers read faces. |
-| `identity-bindings.ts` | `/identity/bindings` identity binding projection. |
-| `diagnostics.ts` | Health / readiness diagnostics. |
-| `admin-ops.ts` | Ops-only maintenance routes. |
-| `v1-gone.ts` | Explicit 410 response for the V1 order surface (`v1_order_surface_removed`), pointing at the application side's V3 order routes. |
+| `chain-read.ts` | `/chain/orders*`, `/chain/dock-links/:linkId`, `/chain/sync-state`, `/chain/snapshot`, and `/chain/plans/:planId/:planHash/admissions` and `/triggers` (live admissible signals are not computed here; clients read `UVPStateMachine.signalAdmissionVerdict` directly via Multicall3). |
+| `chain-plans-docks.ts` | `/chain/plans`, `/chain/plans/:planId`, `/chain/docks`, and `/chain/docks/:dkid` generic chain reads. |
+| `chain-suppliers.ts` | `/chain/suppliers`, `/chain/suppliers/:sid`, `/chain/suppliers/:sid/track-record`, and `/chain/identity-state` (consolidated `UVPIdentityRegistry` and `UVPComplianceAnchor` on-chain projections). |
+| `diagnostics.ts` | `/healthz`, `/readyz`, and `/admin/diagnostics` health / readiness diagnostics. |
+| `admin-ops.ts` | `/admin/ops/status`, `/admin/ops/summary`, `POST /admin/ops/projections/rebuild`, and `POST /admin/ops/plan-artifacts` ops routes. |
 
 ## Route Shell
 
@@ -27,16 +27,14 @@ The authoritative source is route registration under `uvp-chain-services/service
 | --- | --- |
 | `src/api/server.ts` | HTTP server entry point. |
 | `src/api/routes.ts` | Route registration. |
-| `src/api/route-context.ts` | Stores, services, dock binding window reader, and runtime config injection. |
+| `src/api/route-context.ts` | Stores, services, and runtime config injection. |
 | `src/api/route-module.ts` | Route module interface. |
 | `src/api/diagnostics.ts` | Readiness and redacted diagnostics helper. |
-| `src/api/dock-binding-windows.ts` | Binding identity and emission come from event projections; current A/B windows are read live from the stage-patch `dockOutputWindow` view at request time. |
 | `src/security/admin-auth.ts`, `audit.ts` | Ops admin authentication and audit. |
 
 ## Design Rules
 
-- A new route must clearly belong to chain reads, identity, diagnostics, ops, or business-surface migration responses.
-- Chain-read routes expose no business rows, wallet sessions, or Store workflow.
-- Business write paths (order drafts/invites/participants, evidence, governance, submission orchestration) belong to the application side; this package does not broadcast or create business signatures.
+- Every route must clearly belong to generic read-only chain projections (`/chain/*`), diagnostics, or ops; never expose business rows, wallet sessions, or Store workflows.
+- Business write paths (order drafts/invites/participants, evidence, governance, submission orchestration) belong to external standalone application repositories; this package does not broadcast or create business signatures.
 - There are no local E2E fixture-control routes; testnet/production profiles fail closed on missing explicit configuration — see [Storage, Migration, and Runtime Profile](storage-runtime.md) for the full checklist.
-- Every public claim must be traceable to an event, hash, signature, DTO contract, or workflow audit.
+- Every public claim must be traceable to an event, hash, signature, or DTO contract.

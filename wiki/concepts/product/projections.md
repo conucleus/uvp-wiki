@@ -62,9 +62,9 @@ chainId:contractAddress:blockNumber:transactionHash:logIndex
 | `SignalSubmitted` | 保存 signal，把匹配任务标记为 submitted。 |
 | `StageSupplierPatchApplied` | 保存 supplier overlay，并更新目标 stage 任务 assignee。 |
 | `StageFileWritten` | 保存阶段文件映射的逐 key 写入，按日志序重放。 |
-| `DockRegistered` | 记录静态 Dock（outputs、atoms、A 窗口程序），供链读投影。 |
-| `StageDockSupplierSelected` | 保存 dock supplier 一次性选择（target stage、dkid、supplierId、selector）。 |
-| `DockBindingPoked` / `DockOutputSubmitted` | 保存 binding 窗口求值与逐 output 发射事实；binding 身份取 `bindingId`。 |
+| `DockRegistered` | 记录外围 `UVPDockController` 的静态 Dock（outputs、atoms、A 窗口程序），供 `/chain/docks*` 读面投影。 |
+| `DockLinkBound` | 保存外围 `UVPDockController` 的单向 `DockLink` 绑定（`linkId`、dkid、A/B 订单与目标阶段）。 |
+| `DockLinkReconciled` / `DockOutputSubmitted` / `DockOutputDeferred` | 保存 `reconcile`/`reconcileOutput` 窗口求值与逐 output 发射或延后事实；链接身份取 `linkId`。 |
 | `StageSupplierAssigned` | 增加 executor activation proof。 |
 | `HookStatusChanged` | 更新 hook 状态和 `dueAt`；取消时取消任务。 |
 | `HookReady` | 创建或打开任务；Order 仍保持 registered。 |

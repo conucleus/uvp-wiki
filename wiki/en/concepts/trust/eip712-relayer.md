@@ -14,12 +14,15 @@ A relayer can help broadcast transactions, but cannot make business decisions fo
 `protocol-bindings` defines browser-safe EIP-712 helpers. Domain versions follow the single mechanical source `uvp-deploy/deploy/compatibility/uvp-stack.v1.json`:
 
 ```text
-UVPStateMachine (productSubmit)   version = 1
-UVPDerivedSignalModule           version = 1
+UVPStateMachine (productSubmit)  version = 1
 UVPStagePatchModule              version = 1
+UVPIdentityRegistry              version = 1
+UVPDockController                version = 1
+UVPStageTagAnchor                version = 1
+UVPComplianceAnchor              version = 1
 ```
 
-The primary type for signal submission is `UVPStateMachineSignalSubmission` (11 fields):
+The primary type for signal submission is `UVPStateMachineSignalSubmission` (12 fields):
 
 ```text
 UVPStateMachineSignalSubmission(
@@ -31,15 +34,16 @@ UVPStateMachineSignalSubmission(
   bytes32 idempotencyKey,
   bytes32 targetStageId,
   bytes32 filesHash,
+  bytes32 fileWriterProofHash,
   bytes32 attributionHash,
   address submitter,
   uint256 deadline
 )
 ```
 
-The domain is `EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)`, with name `UVPStateMachine` and version `1`. `filesHash = keccak256(abi.encode(StageFile[]))`, and `attributionHash = keccak256(abi.encode(FactAttribution(bytes32 sourceId,bytes32 signalId,bytes32 stageId,bytes32[] capabilityProof)))`; both are inside the typehash. `StageFile` is `{string key; bytes payload}`.
+The domain is `EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)`, with name `UVPStateMachine` and version `1`. `filesHash = keccak256(abi.encode(StageFile[]))`, `fileWriterProofHash = keccak256(abi.encodePacked(fileWriterProof))`, and `attributionHash = keccak256(abi.encode(FactAttribution(bytes32 sourceId,bytes32 signalId,bytes32 stageId,bytes32[] capabilityProof)))`; all three are inside the typehash. `StageFile` is `{string key; bytes payload}`.
 
-The primary type for Plan registration is `UVPStateMachinePlanCommit`:
+The primary type for Plan registration is the five-field `UVPStateMachinePlanCommit`:
 
 ```text
 UVPStateMachinePlanCommit(
@@ -47,10 +51,17 @@ UVPStateMachinePlanCommit(
   bytes32 hooksHash,
   bytes32 capabilitiesRoot,
   bytes32 supplierBindingsRoot,
-  bytes32 fileWritersHash,
   uint256 deadline
 )
 ```
+
+Primary types for other relayed participant write paths:
+
+- `UVPStagePatchModule`: `UVPStagePatchModuleStageSupplierPatch` (`applyStageSupplierPatchFor`);
+- `UVPIdentityRegistry`: `SupplierRegistration(address account,uint256 deadline)` (`registerSupplierFor`);
+- `UVPDockController`: `UVPDockControllerBindLink` (`bindLink`/`bindLinkPair`);
+- `UVPStageTagAnchor`: `UVPStageTagAnchorSetTags` (`setTagsBySig`);
+- `UVPComplianceAnchor`: `DisclosureCommitment(address committer,bytes32 blindedReceiptHash,uint256 nonce,uint256 deadline)` (gasless `commitDisclosureFor`).
 
 ## Relayer Boundary
 
@@ -73,6 +84,6 @@ A relayer cannot:
 The signature carries a `deadline`. An expired signature cannot be submitted later, which prevents old business authorizations from being replayed long after they were granted.
 
 - **Direct submission**: `signature.length == 0`, and `msg.sender` must equal `submission.submitter`.
-- **Relayed submission**: `signature.length > 0`, and `msg.sender` is only the relayer; `submission.submitter` must sign `UVPStateMachineSignalSubmission` (`submitSignal` supports EOA ECDSA and ERC-1271 contract-account signatures; `commitPlan` and module entrypoints accept EOA ECDSA only). The `SignalSubmitted` event records both `submitter` and `relayer`.
+- **Relayed submission**: `signature.length > 0`, and `msg.sender` is only the relayer; `submission.submitter` must sign `UVPStateMachineSignalSubmission` (all core and peripheral participant write paths uniformly support EOA ECDSA and EIP-1271 contract-wallet signatures via `SignatureChecker`). The `SignalSubmitted` event records both `submitter` and `relayer`.
 
 In either mode, `submitter` must be the source stage's (at birth, the birth stage's) currently effective assigned supplier account, and that SID must be `active`.

@@ -10,41 +10,38 @@ status: verified
 
 > Prerequisite: [Executor](../core/executor.md)
 
-Order App and uvp-client are both signal-producer entry points, but they differ in user and runtime location: Order App is the human order flow in the browser; uvp-client is the public library and executor CLI for the same sign/build/submit surface. See [UVP Client](uvp-client.md) for details.
+Order App and `@uvp-eth/uvp-client` are both signal-producer entry points, but they differ in audience and layer: Order App is the human-facing browser application (maintained in a standalone application repository outside `uvp-eth`), while `@uvp-eth/uvp-client` is the browser-safe pure-chain client SDK in `uvp-eth` shared by Order Apps, host frontends, and automation tools. See [UVP Client](uvp-client.md) for details.
 
 ## Execution entries
 
 | Entry | For | Fact boundary |
 | --- | --- | --- |
-| Order App (browser) | Ordinary participants: create, invite, accept, tasks, order room. | Uses `uvp-client/browser` for Product DTOs, injected wallet, and typed data; owns no order state. |
-| `uvp-client/browser` | Host apps (Order App and used-car host). | Host injects the EIP-1193 provider and session; no env/localStorage/private keys. |
-| `uvp-client/headless` | Enterprise scripts, supervised agents, future MCP, chain executors. | Private keys come from explicit env only; watcher/job store is executor tool state. |
-| `uvp-client/cli` | Executors/operators in a terminal running watch/signal/doctor/wallet. | No server; creates no order authorization. |
+| Order App (external application-repo browser frontend) | Ordinary participants: order creation, tasks, order room, and proof inspection. | Consumes chain projections and wallet signing via `@uvp-eth/uvp-client` (`/core` and `/chain-read`) or an application BFF; owns no order state. |
+| `@uvp-eth/uvp-client/core` | Host frontends, Order Apps, executors, and adapters. | Pure-chain contract reads/writes, EIP-712 typed-data preparation, Multicall3 `readOrderAdmissibleSignals` (over `UVPStateMachine.signalAdmissionVerdict`), and event-replay helpers; reads no env/localStorage and holds no private keys. |
+| `@uvp-eth/uvp-client/chain-read` | Frontends, scripts, or BFFs reading `/chain/*` projections. | Read-only client for `uvp-chain-services`' generic `/chain/*` endpoints; changes no on-chain state. |
 
-Order App is the human order surface; uvp-client is the public client for automation, host integration, and executors. Both end at the same on-chain authorization and event proofs.
+Order App is the human order surface; `@uvp-eth/uvp-client` is the shared pure-chain SDK for host integration, frontends, and automation tools. Both end at the same on-chain authorization and event proofs.
 
 ## Order App
 
-`uvp-order-app/app` keeps one participant flow only:
+Order App serves human participants with a focused fulfillment flow (maintained in external application repositories):
 
-- wallet session and participant identity;
-- order draft → invites → buyer EIP-712 finalize;
-- invite acceptance and the order-room read view.
+- wallet connection and participant identity check;
+- plan loading / order birth and the order-room read view;
+- task to-dos, evidence fingerprint preparation, wallet signature confirmation, and proof inspection.
 
-The UI never exposes HookPlan, sourceId, signalId, ABI, calldata, or gas. Product transport, wallet signing, and typed-data verification come from `@uvp-eth/uvp-client/browser`.
+The UI never exposes HookPlan, sourceId, signalId, ABI, calldata, or gas. Its pure-chain reads/writes, typed-data builders, and `/chain/*` reads come from `@uvp-eth/uvp-client` (`/core` and `/chain-read`).
 
 ## UVP Client
 
-`uvp-client/package` is the public client with four entries:
+`uvp-client/package` is the browser-safe pure-chain client SDK with only two subpath entry points (no `uvp-client/node`, no `/browser` or `/headless` split, and no CLI):
 
 | Entry | Use |
 | --- | --- |
-| `/core` | transport, chain target, signal build/decode/submit, validation, evidence. |
-| `/browser` | Product V3 client, EIP-1193 signing, session/deadline/format, typed-data verification. |
-| `/headless` | private-key wallet, watcher, watch state, doctor. |
-| `/cli` | executor commands wallet/doctor/watch/signal. |
+| `@uvp-eth/uvp-client/core` | chain target config, core and peripheral contract reads/writes, signal and stage-file build/sign/submit, validation, evidence hashing, and Multicall3 `readOrderAdmissibleSignals`. |
+| `@uvp-eth/uvp-client/chain-read` | typed HTTP client for `uvp-chain-services`' `/chain/*` read-only endpoints. |
 
-Chain-native executors use the headless watcher plus `chain-signal`; host apps use the browser entry; both share one core construction/submission implementation instead of duplicating transport.
+Human frontends, enterprise scripts, and supervised automation tools all share this same pure-chain construction and read layer while managing wallet providers or controlled signer boundaries on their own, instead of duplicating ABI, typed data, or transport logic.
 
 ## Common boundaries
 

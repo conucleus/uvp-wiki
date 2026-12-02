@@ -23,8 +23,8 @@ The Store's fulfillment view organizes orders, tasks, supplier participation, ev
 | Whether the executor is active | `StageSupplierPatchApplied` / `StageSupplierAssigned` projection. |
 | Evidence binding | Product evidence metadata, content hash, metadata hash, payload hash. |
 | Supplier historical participation | order/task projection + supplier metadata/identity projection. |
-| Plan and identity | `UVPStateMachine` Plan finalization + `UVPIdentityRegistry` identity binding projection. |
-| Dock registration and binding | The `DockRegistered` static registration, `StageDockSupplierSelected` executor selection, and `DockBindingPoked` / `DockOutputSubmitted` output emission projections; current A/B windows are read from `getStageDockBinding` / `dockOutputWindow`. |
+| Plan and supplier identity | `UVPStateMachine` Plan finalization + `UVPIdentityRegistry` supplier projection and peripheral `UVPComplianceAnchor` projection. |
+| Dock registration and `DockLink` | Peripheral `UVPDockController`'s `DockRegistered`, `DockLinkBound`, and `DockLinkReconciled` / `DockOutputSubmitted` projections; current A/B windows are read live from `UVPDockController.dockOutputWindow`. |
 
 ## What the Store should show
 
@@ -33,8 +33,8 @@ The Store's fulfillment view organizes orders, tasks, supplier participation, ev
 - historical proof for revoked plans/suppliers;
 - indexer syncing/rebuild status;
 - evidence hash and metadata URI, without showing business file plaintext.
-- receive hook, ready time, assigned executor, blocked reason;
-- the dock-stage supplier selection and binding proof chain (`StageDockSupplierSelected` → `DockBindingPoked` → `DockOutputSubmitted`) when a stage is received by a dock supplier.
+- receive hook, ready time, assigned supplier, blocked reason;
+- peripheral Dock `DockLink` and emission proof chain (`DockRegistered` → `DockLinkBound` → `DockOutputSubmitted`) when a stage is carried by `UVPDockController`.
 
 ## Minimum fields for a proof card
 
@@ -42,11 +42,11 @@ The Store's fulfillment view organizes orders, tasks, supplier participation, ev
 
 | Field | Description |
 | --- | --- |
-| event | `OrderRegistered`, `SignalSubmitted`, `HookReady`, `IdentityBindingRegistered`, etc. |
-| contract | state-machine, identity-registry, or deployment-registry address. |
+| event | `OrderRegistered`, `SignalSubmitted`, `HookReady`, `SupplierRegistered`, `DisclosureCommitted`, etc. |
+| contract | `UVPStateMachine`, `UVPStagePatchModule`, `UVPIdentityRegistry`, or peripheral contract address. |
 | deployment | deployment id / chain id / release evidence reference. |
 | tx/block/log | tx hash, block number, log index. |
-| subject | orderId, planId, supplier subject, stageId, hookId. |
+| subject | orderId, planId, supplierId (SID), stageId, hookId. |
 | payload | payload hash, metadata hash, manifest hash — no plaintext. |
 | projection | Which event replay produced the Product task/order row. |
 
@@ -55,5 +55,5 @@ The Store's fulfillment view organizes orders, tasks, supplier participation, ev
 - A missing proof row must be explained together with the indexer sync height.
 - notification delivered is a contact status; signal submitted looks at `SignalSubmitted`.
 - Store notes or operator reviews are operational records; business completion looks at signal/proof (contact is not fulfillment, see [../protocol-boundaries.md](../protocol-boundaries.md)).
-- A local DB row is a rebuildable read model; for how read models map to authority sources see the [README.md](README.md) "Information objects and authority sources" table.
-- A dock output on an order is expressed by `DockOutputSubmitted` and the `bindingId`; B-order progress follows that order's authorized signals / proof; current A-window values come from `getStageDockBinding` / `dockOutputWindow` (window history is not on chain).
+- A local DB row is a rebuildable read model; see [README.md](README.md).
+- A peripheral Dock output on an order is expressed by `DockOutputSubmitted` and `linkId`; B-order progress follows that order's authorized signals / proof; current A/B window values come from `UVPDockController.dockOutputWindow` (window history is not on chain).

@@ -30,8 +30,8 @@ adapter 可以消费 `UVPStateMachine`、`UVPIdentityRegistry` 的 supplier 名�
 `uvp-deploy/` 是本仓库的部署域，按车道拆分：`deploy/`（release）放部署/广播脚本、manifest、兼容矩阵和 release record；`qa/` 放 local Anvil bootstrap、Product local loop 与 chaos；`ops/` 放运维台与 runbook。release 车道负责：
 
 - Base Sepolia staging。
-- release gates。
-- deployment registry record。
+- release gates 与兼容矩阵校验（`uvp-stack.v1.json`）。
+- 地址清单（`uvp-eth.addresses.v1`）与发布记录。
 
 部署状态不能写到仓库外的 sibling 部署仓作为 uvp-eth 的事实来源。
 
